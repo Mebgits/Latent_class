@@ -46,12 +46,7 @@ cdgated_fcs <- fr_append_cols(
 transform_dat <- cdgated_fcs
 
 # --- 2a. CD25 (FJComp-FL3): trim [0.01, 0.99], biexp(w = -10) ---
-round(sum(exprs(transform_dat)[, "FJComp-FL3_0-A"] > 1e+05) / nrow(exprs(transform_dat)), 4)
 
-transform_dat <- transform_dat %>%
-  trim_quantiles("FJComp-FL3_0-A", probs = c(0.01, 0.99)) %>%
-  trim_quantiles("FJComp-FL3_1-A", probs = c(0.01, 0.99)) %>%
-  trim_quantiles("FJComp-FL3_2-A", probs = c(0.01, 0.99))
 
 biexp_neg10 <- biexponentialTransform("myTransform", w = -10)
 
@@ -71,15 +66,6 @@ hist(exprs(transform_dat)[, "FJComp-FL13_0-A"], breaks = 200, main = "Raw PD-1 C
 hist(exprs(transform_dat)[, "FJComp-FL13_1-A"], breaks = 200, main = "Raw PD-1 C1")
 hist(exprs(transform_dat)[, "FJComp-FL13_2-A"], breaks = 200, main = "Raw PD-1 C2")
 
-after_cd25 <- after_cd25 %>%
-  trim_quantiles("FJComp-FL13_0-A", probs = c(0.0001, 0.99)) %>%
-  trim_quantiles("FJComp-FL13_1-A", probs = c(0.01, 0.99)) %>%
-  trim_quantiles("FJComp-FL13_2-A", probs = c(0.01, 0.99))
-
-par(mfrow = c(1, 3))
-hist(exprs(after_cd25)[, "FJComp-FL13_0-A"], breaks = 200, main = "Trimmed PD-1 C0")
-hist(exprs(after_cd25)[, "FJComp-FL13_1-A"], breaks = 200, main = "Trimmed PD-1 C1")
-hist(exprs(after_cd25)[, "FJComp-FL13_2-A"], breaks = 200, main = "Trimmed PD-1 C2")
 
 after_pd1 <- transform(
   after_cd25,
@@ -97,15 +83,6 @@ hist(exprs(transform_dat)[, "FJComp-FL10_0-A"], breaks = 200, main = "Raw CD69 C
 hist(exprs(transform_dat)[, "FJComp-FL10_1-A"], breaks = 200, main = "Raw CD69 C1")
 hist(exprs(transform_dat)[, "FJComp-FL10_2-A"], breaks = 200, main = "Raw CD69 C2")
 
-after_pd1 <- after_pd1 %>%
-  trim_quantiles("FJComp-FL10_0-A", probs = c(0.01, 0.99)) %>%
-  trim_quantiles("FJComp-FL10_1-A", probs = c(0.01, 0.99)) %>%
-  trim_quantiles("FJComp-FL10_2-A", probs = c(0.01, 0.99))
-
-par(mfrow = c(1, 3))
-hist(exprs(after_pd1)[, "FJComp-FL10_0-A"], breaks = 200, main = "Trimmed CD69 C0")
-hist(exprs(after_pd1)[, "FJComp-FL10_1-A"], breaks = 200, main = "Trimmed CD69 C1")
-hist(exprs(after_pd1)[, "FJComp-FL10_2-A"], breaks = 200, main = "Trimmed CD69 C2")
 
 biexp_zero <- biexponentialTransform("myTransform", w = 0)
 
@@ -145,7 +122,7 @@ set.seed(123)
 sampled_ids <- sample(unique(trans_long$cellId), 10000)
 
 latent_samp <- trans_long %>%
-  filter(cellId %in% sampled_ids) %>%
+  dplyr::filter(cellId %in% sampled_ids) %>%
   arrange(cellId, Cycle) %>%
   as.data.frame()
 
