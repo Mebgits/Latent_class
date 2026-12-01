@@ -99,22 +99,7 @@ plot_marginal_pred(model5_cd25, latent_samp, draws = FALSE)
 
 plot_residual_hists(model4_cd25, title_prefix = "CD25 (ng=4, nwg=T)")
 
-# ==============================================================================
-# 3. Model Set B: Random slope on Cycle_fac + cdstatus in fixed (ng = 4, nwg = T)
-# ==============================================================================
-model4_cd25_rslope_cdstatus <- hlme(
-  fixed    = `FJComp-FL3` ~ Cycle_fac + cdstatus,
-  mixture  = ~ Cycle_fac,
-  random   = ~ Cycle_fac,
-  subject  = "cellId",
-  classmb  = ~ cdstatus,
-  ng       = 4,
-  nwg      = TRUE,
-  var.time = "Cycle",
-  data     = latent_samp
-)
-
-plot_marginal_pred(model4_cd25_rslope_cdstatus, latent_samp, draws = FALSE)
+plot(model5_cd25)
 
 # ==============================================================================
 # 4. Model Set C: Gridsearch random intercept + cdstatus (ng = 1, 4, 6, 8, nwg = F)
@@ -278,8 +263,70 @@ plot(
   break.times = c(-0.5, 0.5, 1.5, 2.5)
 )
 
+
 # Marginal class trajectories on clean 3-cycle grid (for cd4+)
 plot_marginal_pred(model4_cd25_rint_rslope, latent_samp, draws = TRUE, cdstatus_level = "cd4+")
+resid_df = model4_cd25_rint_rslope$pred$Cycle
+resid_df$Cycle_f = as.factor(resid_df$Cycle)
+
+
+ggplot(resid_df, aes(x = resid_ss, colour = Cycle_f)) + geom_density() +
+  facet_wrap(~Cycle_f)
+
+ggplot(resid_df, aes(x = resid_m, colour = Cycle_f)) + geom_density() +
+  facet_wrap(~Cycle_f)
+
+
+# 1. Confirm `pred_m` uses prior weights: at 3 cycles x 2 cdstatus levels,
+#    pred_m takes at most 6 distinct values across all 30,000 rows
+length(unique(round(model4_cd25_rint_rslope$pred$pred_m, 4)))
+
+# 2. Compute posterior-weighted marginal residuals (uses pprob instead of prior)
+p      <- model4_cd25_rint_rslope$pred
+p_long <- model4_cd25_rint_rslope$pprob[
+  match(p$cellId, model4_cd25_rint_rslope$pprob$cellId),
+  paste0("prob", 1:4)
+]
+resid_m_post <- p$obs - rowSums(p[, paste0("pred_m", 1:4)] * p_long)
+
+# Compare: `resid_m` stays bimodal; `resid_m_post` should be unimodal/normal
+par(mfrow = c(1, 2))
+hist(p$resid_m,    breaks = 100, main = "Prior-weighted (resid_m)")
+hist(resid_m_post, breaks = 100, main = "Posterior-weighted (obs - pred_m_g)")
+par(mfrow = c(1, 1))
+
+plot(rep(model4_cd25_rint_rslope$predRE$Cycle,3), model4_cd25_rint_rslope$pred$resid_ss)
+
+
+##Add interaction 
+
+m1_cd25_rint_rslope_interact <- hlme(
+  fixed    = `FJComp-FL3` ~ Cycle_fac * cdstatus,
+  random   = ~ Cycle,
+  subject  = "cellId",
+  ng       = 1,
+  nproc    = n_cores,
+  var.time = "Cycle",
+  data     = latent_samp
+)
+
+model4_cd25_rint_rslope_interact <- gridsearch(
+  rep     = 30,
+  maxiter = 15,
+  minit   = m1_cd25_rint_rslope_interact,
+  hlme(
+    fixed    = `FJComp-FL3` ~ Cycle_fac * cdstatus,
+    mixture  = ~ Cycle_fac,
+    random   = ~ Cycle,
+    subject  = "cellId",
+    classmb  = ~ cdstatus,
+    ng       = 4,
+    nwg      = FALSE,
+    nproc    = n_cores,
+    var.time = "Cycle",
+    data     = latent_samp
+  )
+)
 
 # 6. Save CD25 models ----------------------------------------------------------
 saveRDS(
