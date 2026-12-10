@@ -1,133 +1,182 @@
-# Preprocessing pipeline:
-# 1. Read raw FCS & filter FL2_0-A outliers
-# 2. Gate CD4+ / CD8+ cells and assign cdstatus
-# 3. Sequentially trim quantiles & apply biexponential transforms (CD25 -> PD-1 -> CD69)
-# 4. Reshape to long format & draw a reproducible 10,000-cell modeling sample
-# 5. Save `trans_long` and sorted base data.frame `latent_samp` to disk
-
 library(flowCore)
 library(ggcyto)
 library(tidyverse)
 
-dir.create("data/processed", recursive = TRUE, showWarnings = FALSE)
-
-# Helper for sequential quantile trimming on a flowFrame
+# Safe helper for sequential quantile trimming on a flowFrame
 trim_quantiles <- function(ff, col, probs = c(0.01, 0.99)) {
   vals <- exprs(ff)[, col]
   q    <- quantile(vals, probs = probs, na.rm = TRUE)
-  exprs(ff) <- exprs(ff)[vals >= q[1] & vals <= q[2], , drop = FALSE]
+  keep <- !is.na(vals) & vals >= q[1] & vals <= q[2]
+  exprs(ff) <- exprs(ff)[keep, , drop = FALSE]
   ff
 }
 
-# 1. Read FCS & gate CD4+ / CD8+ -----------------------------------------------
-fcs_path <- "/Users/miroeb/Downloads/Sample.fcs"
-fcs_dat  <- read.FCS(fcs_path, transformation = FALSE, truncate_max_range = FALSE)
+#' Preprocess flow cytometry FCS file
+#'
+#' @param fcs_path Path to the raw .fcs file.
+#' @param transform_method Either "arcsinh" or "biexp".
+#' @param cofactor Numeric scalar (e.g., 150) or named vector for arcsinh
+#'   transformation: c(cd25 = 150, pd1 = 150, cd69 = 150). Ignored for "biexp".
+#' @param trim Logical; if TRUE, sequentially trims cells outside `trim_probs`
+#'   across all marker-cycle columns before transformation.
+#' @param trim_probs Length-2 numeric vector of lower and upper quantiles to keep.
+#'   Default c(0.01, 0.99) removes the bottom 1% and top 1%. Use c(0.0001, 0.99)
+#'   to remove the bottom 0.01% and top 1%.
+#' @param sample_n Number of unique cells to draw for `latent_samp`.
+#' @param seed Random seed for reproducible sampling.
+#' @param output_path File path to save the .rds output. Set to NULL to skip saving.
+#' @param plot_diagnostics Logical; if TRUE, plots post-transform density curves.
+#'
+#' @return A list containing `trans_long`, `latent_samp`, and the transformed `flow_frame`.
+preprocess_fcs <- function(
+    fcs_path,
+    transform_method = c("arcsinh", "biexp"),
+    cofactor         = 150,
+    trim             = TRUE,
+    trim_probs       = c(0.01, 0.99),
+    sample_n         = 10000,
+    seed             = 123,
+    output_path      = "data/processed/preprocessed_data.rds",
+    plot_diagnostics = FALSE
+) {
+  transform_method <- match.arg(transform_method)
+  
+  # Marker channel definitions
+  marker_cols <- list(
+    cd25 = c("FJComp-FL3_0-A",  "FJComp-FL3_1-A",  "FJComp-FL3_2-A"),
+    pd1  = c("FJComp-FL13_0-A", "FJComp-FL13_1-A", "FJComp-FL13_2-A"),
+    cd69 = c("FJComp-FL10_0-A", "FJComp-FL10_1-A", "FJComp-FL10_2-A")
+  )
+  
+  # Helper to resolve scalar or per-marker arcsinh cofactors
+  get_cofactor <- function(cf, marker) {
+    if (length(cf) == 1 && is.null(names(cf))) return(cf)
+    if (!marker %in% names(cf)) stop("Missing cofactor for marker: ", marker)
+    unname(cf[[marker]])
+  }
+  
+  # 1. Read FCS & gate CD4+ / CD8+ --------------------------------------------
+  fcs_dat <- read.FCS(fcs_path, transformation = FALSE, truncate_max_range = FALSE)
+  
+  keep_fl2      <- exprs(fcs_dat)[, "FJComp-FL2_0-A"] < 30000
+  exprs(fcs_dat) <- exprs(fcs_dat)[keep_fl2, , drop = FALSE]
+  expr_df       <- as.data.frame(exprs(fcs_dat))
+  
+  sub_idx <- which(
+    expr_df$`FJComp-FL7_0-A` > 2000 | expr_df$`FJComp-FL2_0-A` > 5000
+  )
+  
+  cdgated     <- expr_df[sub_idx, , drop = FALSE]
+  cdgated_fcs <- fcs_dat
+  exprs(cdgated_fcs) <- exprs(fcs_dat)[sub_idx, , drop = FALSE]
+  
+  cdgated$cdstatus_num <- ifelse(cdgated$`FJComp-FL2_0-A` > 5000, 1, 0)
+  
+  cdgated_fcs <- fr_append_cols(
+    cdgated_fcs,
+    matrix(cdgated$cdstatus_num, ncol = 1, dimnames = list(NULL, "cdstatus"))
+  )
+  
+  # 2. Optional percentile trimming & transformation --------------------------
+  # Standard arcsinh(x / cofactor) uses a = 0, b = 1 / cofactor, c = 0
+  if (transform_method == "arcsinh") {
+    transforms <- list(
+      cd25 = arcsinhTransform("arcsinh_cd25", a = 0, b = 1 / get_cofactor(cofactor, "cd25"), c = 0),
+      pd1  = arcsinhTransform("arcsinh_pd1",  a = 0, b = 1 / get_cofactor(cofactor, "pd1"),  c = 0),
+      cd69 = arcsinhTransform("arcsinh_cd69", a = 0, b = 1 / get_cofactor(cofactor, "cd69"), c = 0)
+    )
+  } else {
+    transforms <- list(
+      cd25 = biexponentialTransform("biexp_cd25", w = 0),
+      pd1  = biexponentialTransform("biexp_pd1",  w = 0),
+      cd69 = biexponentialTransform("biexp_cd69", w = 0, b = 0.75, d = 0.75)
+    )
+  }
+  
+  processed_ff <- cdgated_fcs
+  
+  if (plot_diagnostics) {
+    old_par <- par(no.readonly = TRUE)
+    on.exit(par(old_par), add = TRUE)
+  }
+  
+  for (marker in names(marker_cols)) {
+    cols <- marker_cols[[marker]]
+    
+    if (trim) {
+      for (col in cols) {
+        processed_ff <- trim_quantiles(processed_ff, col, probs = trim_probs)
+      }
+    }
+    
+    processed_ff <- transform(
+      processed_ff,
+      transformList(cols, transforms[[marker]])
+    )
+    
+    if (plot_diagnostics) {
+      par(mfrow = c(1, 3))
+      for (i in seq_along(cols)) {
+        plot(
+          density(exprs(processed_ff)[, cols[i]]),
+          main = sprintf("%s Cycle %d (%s)", toupper(marker), i - 1, transform_method)
+        )
+      }
+    }
+  }
+  
+  # 3. Reshape to long format -------------------------------------------------
+  transdf          <- as.data.frame(exprs(processed_ff))
+  transdf$cdstatus <- factor(transdf$cdstatus, levels = c(1, 0), labels = c("cd4+", "cd8+"))
+  transdf$cellId   <- seq_len(nrow(transdf))
+  
+  trans_long <- transdf %>%
+    dplyr::select(cellId, cdstatus, `FJComp-FL2_0-A`:`FJComp-FL10_2-A`) %>%
+    pivot_longer(
+      cols      = -c(cellId, cdstatus),
+      names_to  = c(".value", "block"),
+      names_sep = "_"
+    ) %>%
+    arrange(block, cellId) %>%
+    mutate(
+      Cycle     = as.numeric(sub("-A$", "", block)),
+      Cycle_fac = factor(Cycle)
+    )
+  
+  # 4. Draw reproducible cell sample, sort by (cellId, Cycle) -----------------
+  set.seed(seed)
+  unique_ids <- unique(trans_long$cellId)
+  
+  if (length(unique_ids) < sample_n) {
+    warning(sprintf(
+      "Only %d cells remain after gating/trimming (requested %d); using all available cells.",
+      length(unique_ids), sample_n
+    ))
+    sample_n <- length(unique_ids)
+  }
+  
+  sampled_ids <- sample(unique_ids, sample_n)
+  
+  latent_samp <- trans_long %>%
+    dplyr::filter(cellId %in% sampled_ids) %>%
+    arrange(cellId, Cycle) %>%
+    as.data.frame()
+  
+  result <- list(
+    trans_long  = trans_long,
+    latent_samp = latent_samp,
+    flow_frame  = processed_ff
+  )
+  
+  # 5. Save processed data ----------------------------------------------------
+  if (!is.null(output_path)) {
+    dir.create(dirname(output_path), recursive = TRUE, showWarnings = FALSE)
+    saveRDS(result[c("trans_long", "latent_samp")], file = output_path)
+  }
+  
+  result
+}
 
-pData(parameters(fcs_dat))
-
-fcs_dat@exprs <- fcs_dat@exprs[fcs_dat@exprs[, "FJComp-FL2_0-A"] < 30000, ]
-expr_df       <- as.data.frame(fcs_dat@exprs)
-
-sub_idx     <- which(expr_df$`FJComp-FL7_0-A` > 2000 | expr_df$`FJComp-FL2_0-A` > 5000)
-cdgated     <- expr_df[sub_idx, ]
-cdgated_fcs <- fcs_dat
-exprs(cdgated_fcs) <- exprs(fcs_dat)[sub_idx, ]
-
-cdgated$cdstatus_num <- ifelse(cdgated$`FJComp-FL2_0-A` > 5000, 1, 0)
-cdgated$cdstatus     <- factor(cdgated$cdstatus_num, levels = c(1, 0), labels = c("cd4+", "cd8+"))
-
-cdgated_fcs <- fr_append_cols(
-  cdgated_fcs,
-  matrix(cdgated$cdstatus_num, ncol = 1, dimnames = list(NULL, "cdstatus"))
-)
-
-# 2. Sequential trimming & biexponential transformation ------------------------
-# Markers: CD25 = FJComp-FL3, PD-1 = FJComp-FL13, CD69 = FJComp-FL10
-transform_dat <- cdgated_fcs
-
-# --- 2a. CD25 (FJComp-FL3): trim [0.01, 0.99], biexp(w = -10) ---
+preprocess_fcs(transform_method = "arcsinh", fcs_path ="/Users/miroeb/Downloads/Sample.fcs" )
 
 
-biexp_neg10 <- biexponentialTransform("myTransform", w = -10)
-
-after_cd25 <- transform(
-  transform_dat,
-  transformList(c("FJComp-FL3_0-A", "FJComp-FL3_1-A", "FJComp-FL3_2-A"), biexp_neg10)
-)
-
-par(mfrow = c(1, 3))
-plot(density(exprs(after_cd25)[, "FJComp-FL3_0-A"]), main = "CD25 Cycle 0")
-plot(density(exprs(after_cd25)[, "FJComp-FL3_1-A"]), main = "CD25 Cycle 1")
-plot(density(exprs(after_cd25)[, "FJComp-FL3_2-A"]), main = "CD25 Cycle 2")
-
-# --- 2b. PD-1 (FJComp-FL13): trim [0.0001, 0.99] at C0 and [0.01, 0.99] at C1-C2, biexp(w = -10) ---
-par(mfrow = c(1, 3))
-hist(exprs(transform_dat)[, "FJComp-FL13_0-A"], breaks = 200, main = "Raw PD-1 C0")
-hist(exprs(transform_dat)[, "FJComp-FL13_1-A"], breaks = 200, main = "Raw PD-1 C1")
-hist(exprs(transform_dat)[, "FJComp-FL13_2-A"], breaks = 200, main = "Raw PD-1 C2")
-
-
-after_pd1 <- transform(
-  after_cd25,
-  transformList(c("FJComp-FL13_0-A", "FJComp-FL13_1-A", "FJComp-FL13_2-A"), biexp_neg10)
-)
-
-par(mfrow = c(1, 3))
-plot(density(exprs(after_pd1)[, "FJComp-FL13_0-A"]), main = "PD-1 Cycle 0")
-plot(density(exprs(after_pd1)[, "FJComp-FL13_1-A"]), main = "PD-1 Cycle 1")
-plot(density(exprs(after_pd1)[, "FJComp-FL13_2-A"]), main = "PD-1 Cycle 2")
-
-# --- 2c. CD69 (FJComp-FL10): trim [0.01, 0.99], biexp(w = 0) ---
-par(mfrow = c(1, 3))
-hist(exprs(transform_dat)[, "FJComp-FL10_0-A"], breaks = 200, main = "Raw CD69 C0")
-hist(exprs(transform_dat)[, "FJComp-FL10_1-A"], breaks = 200, main = "Raw CD69 C1")
-hist(exprs(transform_dat)[, "FJComp-FL10_2-A"], breaks = 200, main = "Raw CD69 C2")
-
-
-biexp_zero <- biexponentialTransform("myTransform", w = 0)
-
-after_cd69 <- transform(
-  after_pd1,
-  transformList(c("FJComp-FL10_0-A", "FJComp-FL10_1-A", "FJComp-FL10_2-A"), biexp_zero)
-)
-
-par(mfrow = c(1, 3))
-plot(density(exprs(after_cd69)[, "FJComp-FL10_0-A"]), main = "CD69 Cycle 0")
-plot(density(exprs(after_cd69)[, "FJComp-FL10_1-A"]), main = "CD69 Cycle 1")
-plot(density(exprs(after_cd69)[, "FJComp-FL10_2-A"]), main = "CD69 Cycle 2")
-par(mfrow = c(1, 1))
-
-# 3. Reshape to long format ----------------------------------------------------
-transdf          <- as.data.frame(exprs(after_cd69))
-transdf$cdstatus <- factor(transdf$cdstatus, levels = c(1, 0), labels = c("cd4+", "cd8+"))
-transdf$cellId   <- seq_len(nrow(transdf))
-
-trans_rel <- transdf %>% dplyr::select(`FJComp-FL2_0-A`:`FJComp-FL10_2-A`)
-
-trans_long <- trans_rel %>%
-  pivot_longer(
-    cols      = 1:18,
-    names_to  = c(".value", "block"),
-    names_sep = "_"
-  ) %>%
-  arrange(block)
-
-trans_long$Cycle     <- as.numeric(rep(c(0, 1, 2), each = nrow(trans_long) / 3))
-trans_long$cellId    <- rep(transdf$cellId, 3)
-trans_long$cdstatus  <- rep(transdf$cdstatus, 3)
-trans_long$Cycle_fac <- as.factor(trans_long$Cycle)
-
-# 4. Draw 10,000-cell sample, sort by (cellId, Cycle), and store as data.frame -
-set.seed(123)
-sampled_ids <- sample(unique(trans_long$cellId), 10000)
-
-latent_samp <- trans_long %>%
-  dplyr::filter(cellId %in% sampled_ids) %>%
-  arrange(cellId, Cycle) %>%
-  as.data.frame()
-
-# 5. Save processed data for all downstream outcome scripts --------------------
-saveRDS(
-  list(trans_long = trans_long, latent_samp = latent_samp),
-  file = "data/processed/preprocessed_data.rds"
-)
