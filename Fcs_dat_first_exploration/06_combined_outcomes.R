@@ -247,7 +247,8 @@ m <- mpjlcmm(
   maxiter      = 300,
   nproc        = n_fit_cores,
   clustertype  = mla_cluster,
-  verbose      = TRUE
+  verbose      = TRUE,
+  partialH = TRUE
 )
 
 # If final fit still hit maxiter (conv == 2), resume directly from m$best
@@ -260,7 +261,7 @@ if (m$conv == 2) {
     classmb      = ~ cdstatus,
     data         = latent_samp,
     B            = m$best,
-    maxiter      = 500,
+    maxiter      = 1200,
     nproc        = n_fit_cores,
     clustertype  = mla_cluster,
     verbose      = TRUE
