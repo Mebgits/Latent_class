@@ -252,7 +252,8 @@ m <- mpjlcmm(
   maxiter      = 150,
   nproc        = n_fit_cores,
   clustertype  = mla_cluster,
-  verbose      = TRUE
+  verbose      = TRUE,
+  partialH = TRUE
 )
 
 # If final fit still hit maxiter (conv == 2), resume directly from m$best
