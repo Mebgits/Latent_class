@@ -25,9 +25,8 @@ range_cd25 <- range(latent_samp$cd25, na.rm = TRUE)
 range_cd69 <- range(latent_samp$cd69, na.rm = TRUE)
 range_pd1  <- range(latent_samp$pd1,  na.rm = TRUE)
 
-nodes_cd25 <- safe_median_knot(latent_samp$cd25, range_cd25)
-nodes_cd69 <- safe_median_knot(latent_samp$cd69, range_cd69)
-nodes_pd1  <- safe_median_knot(latent_samp$pd1,  range_pd1)
+nodes_cd25 = nodes_cd69 = nodes_pd1 = c(-1,0,3)
+
 
 cat(sprintf("CD25 knots: [%.3f, %.3f, %.3f]\n", range_cd25[1], nodes_cd25, range_cd25[2]))
 cat(sprintf("CD69 knots: [%.3f, %.3f, %.3f]\n", range_cd69[1], nodes_cd69, range_cd69[2]))
@@ -38,8 +37,8 @@ sub_frac       <- 0.25                          # fraction of cells for gridsear
 grid_rep       <- 15L                           # random starts on subsample
 grid_maxiter   <- 15L                           # screening iterations per start (nonlinear link)
 n_cores        <- max(1L, detectCores() - 2L)
-n_grid_workers <- min(4L, n_cores)              # workers for subsample gridsearch(cl = ...)
-n_fit_cores    <- min(6L, n_cores)              # cores for full-data mpjlcmm(nproc = ...)
+n_grid_workers <- n_cores              # workers for subsample gridsearch(cl = ...)
+n_fit_cores    <- n_cores            # cores for full-data mpjlcmm(nproc = ...)
 
 use_fork    <- .Platform$OS.type == "unix"
 mla_cluster <- if (use_fork) "FORK" else "SOCK" # clustertype for mpjlcmm(nproc = ...)
@@ -84,36 +83,42 @@ sub1_cd25_sub <- lcmm(
   random   = ~ Cycle,
   subject  = "cellId",
   ng       = 1,
-  link     = "3-manual-splines",
+  link     = "5-manual-splines",
   intnodes = nodes_cd25,
   range    = range_cd25,
   data     = latent_sub,
   maxiter  = 200
 )
+summary(sub1_cd25_sub)
+
 
 sub1_cd69_sub <- lcmm(
   fixed    = cd69 ~ Cycle_fac,
   random   = ~ Cycle,
   subject  = "cellId",
   ng       = 1,
-  link     = "3-manual-splines",
+  link     = "5-manual-splines",
   intnodes = nodes_cd69,
   range    = range_cd69,
   data     = latent_sub,
   maxiter  = 200
 )
 
+summary(sub1_cd69_sub)
+
 sub1_pd1_sub <- lcmm(
   fixed    = pd1 ~ Cycle_fac,
   random   = ~ Cycle,
   subject  = "cellId",
   ng       = 1,
-  link     = "3-manual-splines",
-  intnodes = nodes_pd1,
-  range    = range_pd1,
+  link     = "5-manual-splines",
+  intnodes = c(-1,0,3),
+  range    = nodes_pd1,
   data     = latent_sub,
   maxiter  = 200
 )
+
+summary(sub1_pd1_sub)
 
 stopifnot(
   "sub1_cd25_sub did not converge" = sub1_cd25_sub$conv == 1,
@@ -139,7 +144,7 @@ sub2_cd25_sub <- lcmm(
   random   = ~ Cycle,
   subject  = "cellId",
   ng       = 4,
-  link     = "3-manual-splines",
+  link     = "5-manual-splines",
   intnodes = nodes_cd25,
   range    = range_cd25,
   data     = latent_sub,
@@ -153,7 +158,7 @@ sub2_cd69_sub <- lcmm(
   random   = ~ Cycle,
   subject  = "cellId",
   ng       = 4,
-  link     = "3-manual-splines",
+  link     = "5-manual-splines",
   intnodes = nodes_cd69,
   range    = range_cd69,
   data     = latent_sub,
@@ -167,7 +172,7 @@ sub2_pd1_sub <- lcmm(
   random   = ~ Cycle,
   subject  = "cellId",
   ng       = 4,
-  link     = "3-manual-splines",
+  link     = "5-manual-splines",
   intnodes = nodes_pd1,
   range    = range_pd1,
   data     = latent_sub,
@@ -244,7 +249,7 @@ m <- mpjlcmm(
   classmb      = ~ cdstatus,
   data         = latent_samp,
   B            = m_sub$best,
-  maxiter      = 300,
+  maxiter      = 150,
   nproc        = n_fit_cores,
   clustertype  = mla_cluster,
   verbose      = TRUE,
@@ -261,7 +266,7 @@ if (m$conv == 2) {
     classmb      = ~ cdstatus,
     data         = latent_samp,
     B            = m$best,
-    maxiter      = 1200,
+    maxiter      = 1500,
     nproc        = n_fit_cores,
     clustertype  = mla_cluster,
     verbose      = TRUE
@@ -342,6 +347,6 @@ pred_cd69 <- predictY(submodels[[2]], newdata = newdat, var.time = "Cycle", draw
 pred_pd1  <- predictY(submodels[[3]], newdata = newdat, var.time = "Cycle", draws = FALSE)
 
 par(mfrow = c(1, 3))
-plot(pred_cd25, main = "CD25 (3-knot spline)", xlab = "Cycle", ylab = "Predicted CD25", legend.loc = "topleft", cex = 0.5)
-plot(pred_cd69, main = "CD69 (3-knot spline)", xlab = "Cycle", ylab = "Predicted CD69", legend.loc = "topleft", cex = 0.5)
-plot(pred_pd1,  main = "PD1 (3-knot spline)",  xlab = "Cycle", ylab = "Predicted PD1",  legend.loc = "topleft", cex = 0.5)
+plot(pred_cd25, main = "CD25 (5-knot spline)", xlab = "Cycle", ylab = "Predicted CD25", legend.loc = "topleft", cex = 0.5)
+plot(pred_cd69, main = "CD69 (5-knot spline)", xlab = "Cycle", ylab = "Predicted CD69", legend.loc = "topleft", cex = 0.5)
+plot(pred_pd1,  main = "PD1 (5-knot spline)",  xlab = "Cycle", ylab = "Predicted PD1",  legend.loc = "topleft", cex = 0.5)

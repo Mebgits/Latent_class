@@ -1,7 +1,7 @@
 library(flowCore)
 library(ggcyto)
 library(tidyverse)
-
+setwd(this.path::here())
 # Safe helper for sequential quantile trimming on a flowFrame
 trim_quantiles <- function(ff, col, probs = c(0.01, 0.99)) {
   vals <- exprs(ff)[, col]
@@ -56,6 +56,7 @@ preprocess_fcs <- function(
   }
   
   # 1. Read FCS & gate CD4+ / CD8+ --------------------------------------------
+  fcs_path = paste0(getwd(),fcs_path)
   fcs_dat <- read.FCS(fcs_path, transformation = FALSE, truncate_max_range = FALSE)
   
   keep_fl2      <- exprs(fcs_dat)[, "FJComp-FL2_0-A"] < 30000
@@ -177,6 +178,6 @@ preprocess_fcs <- function(
   result
 }
 
-preprocess_fcs(transform_method = "arcsinh", fcs_path ="/Users/miroeb/Downloads/Sample.fcs" )
+preprocess_fcs(transform_method = "arcsinh", fcs_path ="/data/Sample.fcs")
 
 
