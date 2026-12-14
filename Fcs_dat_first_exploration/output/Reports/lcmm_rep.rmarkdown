@@ -1,0 +1,161 @@
+---
+title: "Multivariate LCMM results"
+format: html
+editor: visual
+---
+
+# Preliminary results of Multivariate Latent Class Mixed model analysis of the FlowCytometry data
+
+## Preprocessing
+
+Before the data can be can be analysed, it needs to be pre-processed.
+
+It makes sense to look at the raw data first
+
+### Load packages and data:
+
+```{r}
+#| echo: true
+#| output: false
+
+### packages
+library(flowCore)
+library(ggcyto)
+library(tidyverse)
+library(patchwork)
+library(this.path)
+setwd(this.path::here())
+
+#### data
+
+fcs_dat = read.FCS("../../data/Sample.fcs", transformation = F, truncate_max_range = F)
+
+```
+
+### Extract values, retain only relevant parameters, and transform to long format
+
+```{r}
+expr_df = as.data.frame(fcs_dat@exprs)
+
+relevant   <- expr_df %>% dplyr::select(starts_with("FJC"))
+split_list <- map(set_names(c("_0", "_1", "_2", "_3")), ~ dplyr::select(relevant, contains(.x)))
+
+for (i in seq_along(split_list)) {
+  split_list[[i]]$Time <- i - 1
+  split_list[[i]]$Id   <- seq_len(nrow(relevant))
+}
+
+split_list <- lapply(split_list, function(x) {
+  colnames(x) <- colnames(split_list[[1]])
+  x
+})
+
+comb <- do.call(rbind, split_list[1:3])
+colnames(comb) <- sub("_0", "", colnames(comb))
+
+comb <- comb %>%
+  rename("cd25" = `FJComp-FL3-A`, "pd1" = `FJComp-FL13-A`, "cd69" = `FJComp-FL10-A`,
+         "cd4" = `FJComp-FL2-A`, "cd8" = `FJComp-FL7-A`, "popo1" = `FJComp-FL6-A`)
+
+  
+
+
+
+
+```
+
+### First, it makes sense to asses what cd4 and cd8 jointly look like, since they are mutually exclusive
+
+The shaded regions are regions that are biologically impossible, whereas the top left and bottom right regions indicate cd8 and cd4 t cell expression respectively
+
+```{r}
+#| echo: false
+#| output: true
+
+comb %>% dplyr::filter(Time == 0) %>% dplyr::filter(cd4 < 30000, cd4 > -300) %>%
+  ggplot(.,aes(x = cd4, y= cd8)) + geom_density2d(n = 100) + 
+  geom_vline(xintercept = 5000) +
+  geom_hline(yintercept = 2000) +
+  annotate("rect",
+    xmin = 5000, xmax = 19000,
+    ymin = 2000, ymax = 8000,
+    fill = "steelblue", alpha = 0.2
+  ) +
+  annotate("rect",
+    xmin = -3000, xmax = 5000,
+    ymin = -2000, ymax = 2000,
+    fill = "steelblue", alpha = 0.2
+  ) +
+  coord_cartesian(xlim = c(0, 18000), ylim = c(-1000, 7000))
+```
+
+We can filter based on this heuristic (according to juan and sheldon )
+
+```{r}
+comb <- comb %>%
+  group_by(Id) %>%
+  dplyr::filter(
+    !any((cd8 < 2500 & cd4 < 5000) | (cd8 > 2500 & cd4 > 5000))
+  ) %>%
+  ungroup()
+```
+
+### Assessing denstiy plots over time of the relevant variables
+
+```{r}
+ggplot(data = comb, aes(x = cd25)) + geom_density(fill = "red") + facet_wrap(~Time)
+ggplot(data = comb, aes(x = cd69)) + geom_density(fill = "red") + facet_wrap(~Time)
+ggplot(data = comb, aes(x = pd1)) + geom_density(fill = "red") + facet_wrap(~Time)
+```
+As we can see, we cannot really see anything.
+
+It makes sense to remove extreme values:
+
+```{r}
+rel = comb %>% select(cd25,cd69,pd1)
+quants_down = apply(rel,2,function(x) quantile(x,0.01))
+quants_up = apply(rel,2,function(x) quantile(x,0.98))
+trim = comb %>% dplyr::filter((cd25 > quants_down[1] & cd25 < quants_up[1]) & 
+                        (cd69 > quants_down[2] & cd69 < quants_up[2]) &
+                        (pd1 > quants_down[3] & pd1 < quants_up[3])
+                         )
+```
+
+The trimming is arbitrary again, but matches what Sarah and Yulia from LASE told me
+
+```{r}
+ggplot(data = trim, aes(x = cd25)) + geom_density(fill = "red") + facet_wrap(~Time)
+ggplot(data = trim, aes(x = cd69)) + geom_density(fill = "red") + facet_wrap(~Time)
+ggplot(data = trim, aes(x = pd1)) + geom_density(fill = "red") + facet_wrap(~Time)
+```
+We can see very skewed distributions
+
+### After processing
+I applied two transformations recommended by Sara and Yulia, BiExp and and Arcsinh 
+
+BiEXP transformations typically lead to Bimodal data, whereas Arcsinh transformations lead to more normal looking data. 
+
+BiEXP is more realistic, but for estimation, I found Arcsinh to be a bit more stable (more on that later)
+
+I import the data from a seperate pre-processing script
+
+```{r}
+fcs_arcsinh = readRDS("../../data/processed")
+```
+
+
+### We can explore some trajectories of the relevant parameters now
+
+```{r}
+set.seed(123)
+s      <- sample(unique(comb$Id), 10)
+subsub <- comb[comb$Id %in% s, ]
+
+plts <- lapply(colnames(subsub)[c(2,5,6)], function(col_name) {
+  ggplot(subsub, aes(x = Time, y = .data[[col_name]], col = as.factor(Id))) +
+    geom_line() +
+    theme(legend.position = "none")
+})
+wrap_plots(plts)
+```
+
