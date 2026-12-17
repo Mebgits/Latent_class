@@ -1,0 +1,742 @@
+---
+title: "Multivariate LCMM results"
+format: html
+editor: visual
+---
+
+# Preliminary results of Multivariate Latent Class Mixed model analysis of the FlowCytometry data
+
+## Preprocessing
+
+Before the data can be can be analysed, it needs to be pre-processed.
+
+It makes sense to look at the raw data first
+
+### Load packages and data:
+
+```{r}
+#| echo: true
+#| output: false
+
+### packages
+library(flowCore)
+library(ggcyto)
+library(tidyverse)
+library(patchwork)
+library(this.path)
+library(parallel)
+library(lcmm)
+source("../../01_preprocessing.R")
+setwd(this.path::here())
+
+n_cores     <- max(1, detectCores() - 2)
+#### data
+
+fcs_dat = read.FCS("../../data/Sample.fcs", transformation = F, truncate_max_range = F)
+
+```
+
+### Extract values, retain only relevant parameters, and transform to long format
+
+```{r}
+expr_df = as.data.frame(fcs_dat@exprs)
+
+relevant   <- expr_df %>% dplyr::select(starts_with("FJC"))
+split_list <- map(set_names(c("_0", "_1", "_2", "_3")), ~ dplyr::select(relevant, contains(.x)))
+
+for (i in seq_along(split_list)) {
+  split_list[[i]]$Time <- i - 1
+  split_list[[i]]$Id   <- seq_len(nrow(relevant))
+}
+
+split_list <- lapply(split_list, function(x) {
+  colnames(x) <- colnames(split_list[[1]])
+  x
+})
+
+comb <- do.call(rbind, split_list[1:3])
+colnames(comb) <- sub("_0", "", colnames(comb))
+
+comb <- comb %>%
+  rename("cd25" = `FJComp-FL3-A`, "pd1" = `FJComp-FL13-A`, "cd69" = `FJComp-FL10-A`,
+         "cd4" = `FJComp-FL2-A`, "cd8" = `FJComp-FL7-A`, "popo1" = `FJComp-FL6-A`)
+
+  
+
+
+
+
+```
+
+### First, it makes sense to asses what cd4 and cd8 jointly look like, since they are mutually exclusive
+
+The shaded regions are regions that are biologically impossible, whereas the top left and bottom right regions indicate cd8 and cd4 t cell expression respectively
+
+```{r}
+#| echo: false
+#| output: true
+
+comb %>% dplyr::filter(Time == 0) %>% dplyr::filter(cd4 < 30000, cd4 > -300) %>%
+  ggplot(.,aes(x = cd4, y= cd8)) + geom_density2d(n = 100) + 
+  geom_vline(xintercept = 4000) +
+  geom_hline(yintercept = 2000) +
+  annotate("rect",
+    xmin = 4000, xmax = 19000,
+    ymin = 2000, ymax = 8000,
+    fill = "steelblue", alpha = 0.2
+  ) +
+  annotate("rect",
+    xmin = -3000, xmax = 4000,
+    ymin = -2000, ymax = 2000,
+    fill = "steelblue", alpha = 0.2
+  ) +
+  coord_cartesian(xlim = c(0, 18000), ylim = c(-1000, 7000))
+```
+
+We can filter based on this heuristic (according to juan and sheldon )
+
+```{r}
+comb <- comb %>%
+  group_by(Id) %>%
+  dplyr::filter(
+    !any((cd8 < 2500 & cd4 < 4000) | (cd8 > 2500 & cd4 > 4000))
+  ) %>%
+  ungroup()
+```
+
+### Assessing denstiy plots over time of the relevant variables
+
+```{r}
+ggplot(data = comb, aes(x = cd25)) + geom_density(fill = "red") + facet_wrap(~Time)
+ggplot(data = comb, aes(x = cd69)) + geom_density(fill = "red") + facet_wrap(~Time)
+ggplot(data = comb, aes(x = pd1)) + geom_density(fill = "red") + facet_wrap(~Time)
+```
+
+As we can see, we cannot really see anything.
+
+It makes sense to remove extreme values:
+
+```{r}
+rel = comb %>% select(cd25,cd69,pd1)
+quants_down = apply(rel,2,function(x) quantile(x,0.01))
+quants_up = apply(rel,2,function(x) quantile(x,0.98))
+trim = comb %>% dplyr::filter((cd25 > quants_down[1] & cd25 < quants_up[1]) & 
+                        (cd69 > quants_down[2] & cd69 < quants_up[2]) &
+                        (pd1 > quants_down[3] & pd1 < quants_up[3])
+                         )
+```
+
+The trimming is arbitrary again, but matches what Sarah and Yulia from LASE told me
+
+```{r}
+#| output: true
+#| echo: false
+ggplot(data = trim, aes(x = cd25)) + geom_density(fill = "red") + facet_wrap(~Time)
+ggplot(data = trim, aes(x = cd69)) + geom_density(fill = "red") + facet_wrap(~Time)
+ggplot(data = trim, aes(x = pd1)) + geom_density(fill = "red") + facet_wrap(~Time)
+```
+
+We can see very skewed distributions
+
+### After processing
+
+I applied two transformations recommended by Sara and Yulia, BiExp and and Arcsinh
+
+BiEXP transformations typically lead to Bimodal data, whereas Arcsinh transformations lead to more normal looking data (not fully normal).
+
+BiEXP is more realistic, but for estimation, I found Arcsinh to be a bit more stable (more on that later)
+
+I import the processing function data from a seperate pre-processing script
+
+```{r}
+#| output: false
+#| echo: false
+fcs_biexp = readRDS("../../data/processed/biexp_processed.rds")$latent_samp
+fcs_arcsinh = readRDS("../../data/processed/arcsinh_processed.rds")$latent_samp
+
+fcs_biexp = fcs_biexp %>% rename("cd25" = `FJComp-FL3`, "pd1" = `FJComp-FL13`, "cd69" = `FJComp-FL10`,
+         "cd4" = `FJComp-FL2`, "cd8" = `FJComp-FL7`, "popo1" = `FJComp-FL6`)
+
+fcs_arcsinh = fcs_arcsinh%>% rename("cd25" = `FJComp-FL3`, "pd1" = `FJComp-FL13`, "cd69" = `FJComp-FL10`,
+         "cd4" = `FJComp-FL2`, "cd8" = `FJComp-FL7`, "popo1" = `FJComp-FL6`)
+```
+
+### Exemplary plots of cd25 for both transforms
+
+```{r}
+#| echo: false
+#| 
+ggplot(fcs_biexp, aes(x = cd25)) + geom_density(colour = "blue") + facet_wrap(~Cycle_fac)
+ggplot(fcs_arcsinh, aes(x = cd25)) + geom_density(colour = "blue") + facet_wrap(~Cycle_fac)
+```
+
+### We can explore some trajectories of the relevant parameters now
+
+```{r}
+set.seed(123)
+s      <- sample(unique(fcs_biexp$cellId), 10)
+subsub <- fcs_biexp[fcs_biexp$cellId %in% s, ]
+
+plts <- lapply(colnames(subsub)[c(5,8,9)], function(col_name) {
+  ggplot(subsub, aes(x = Cycle_fac, y = .data[[col_name]], col = as.factor(cellId),group = as.factor(cellId))) +
+    geom_line() +
+    theme(legend.position = "none")
+})
+plts[1];plts[2];plts[3]
+```
+
+### Latent class mixed model on cd25 as an example
+
+Check models with 1 to 5 classes
+
+$$
+\begin{aligned}
+Y_{ij} \mid (c_i = g) &= \beta_{0g} + \sum_{k=2}^{K} \beta_{kg}\,\mathbb{I}(\text{Cycle}_{ij} = k) + u_{0i} + \varepsilon_{ij}, \quad g \in \{1, 2, 3, 4,5\}, \\
+u_{0i} &\sim \mathcal{N}(0, \sigma_u^2), \qquad \varepsilon_{ij} \sim \mathcal{N}(0, \sigma_\varepsilon^2), \qquad u_{0i} \perp \varepsilon_{ij},
+\end{aligned}
+$$ {#eq-longitudinal}
+
+$$
+\pi_{ig} = P(c_i = g \mid \text{cdstatus}_i) = \frac{\exp(\xi_{0g} + \xi_{1g}\,\text{cdstatus}_i)}{\sum_{l=1}^{4} \exp(\xi_{0l} + \xi_{1l}\,\text{cdstatus}_i)}, \quad \text{with } \xi_{04} = \xi_{14} = 0.
+$$ {#eq-classmb}
+
+```{r}
+#| output: false
+#| echo: false
+
+
+m1_cd25_rint <- hlme(
+  fixed    = cd25 ~ Cycle_fac,
+  random   = ~ 1,
+  subject  = "cellId",
+  ng       = 1,
+  var.time = "Cycle",
+  data     = fcs_biexp,
+  nproc = n_cores
+)
+
+model2_cd25_rint <- hlme(
+  fixed    = cd25 ~ Cycle_fac,
+  mixture  = ~ Cycle_fac,
+  random   = ~ 1,
+  subject  = "cellId",
+  classmb  = ~ cdstatus,
+  ng       = 2,
+  nwg      = F,
+  B        = m1_cd25_rint,
+  var.time = "Cycle",
+  data     = fcs_biexp,
+  nproc = n_cores
+)
+
+model3_cd25_rint <- hlme(
+  fixed    = cd25 ~ Cycle_fac,
+  mixture  = ~ Cycle_fac,
+  random   = ~ 1,
+  subject  = "cellId",
+  classmb  = ~ cdstatus,
+  ng       = 3,
+  nwg      = F,
+  B        = m1_cd25_rint,
+  var.time = "Cycle",
+  data     = fcs_biexp,
+  nproc = n_cores
+)
+
+model4_cd25_rint <- hlme(
+  fixed    = cd25 ~ Cycle_fac,
+  mixture  = ~ Cycle_fac,
+  random   = ~ 1,
+  subject  = "cellId",
+  classmb  = ~ cdstatus,
+  ng       = 4,
+  nwg      = F,
+  B        = m1_cd25_rint,
+  var.time = "Cycle",
+  data     = fcs_biexp,
+  nproc = n_cores
+)
+
+model5_cd25_rint <- hlme(
+  fixed    = cd25 ~ Cycle_fac,
+  mixture  = ~ Cycle_fac,
+  random   = ~ 1,
+  subject  = "cellId",
+  classmb  = ~ cdstatus,
+  ng       = 5,
+  nwg      = F,
+  B        = m1_cd25_rint,
+  var.time = "Cycle",
+  data     = fcs_biexp,
+  nproc = n_cores
+)
+```
+
+### AIC/BIC/LL
+
+```{r}
+summarytable(m1_cd25_rint, model2_cd25_rint, model3_cd25_rint, model4_cd25_rint, model5_cd25_rint)
+```
+
+### Class membership probabilites:
+
+```{r}
+postprob(model4_cd25_rint)
+```
+
+This is just an example, but the results are consistent across Biomarker
+
+### Diagnostics
+
+```{r}
+plot(model4_cd25_rint)
+```
+
+I checked for truncation, there is not a single cut off value, but there are a lot of close-to-duplicated values in the lower range. According to Sheldon this is not unusual.
+
+### More diagnostics
+
+```{r}
+hist(model4_cd25_rint$pred$pred_ss, breaks = 2000)
+hist(model4_cd25_rint$pred$resid_ss)
+hist(model4_cd25_rint$predRE$intercept, breaks = 2000)
+```
+
+Residuals and random effects are not normal.
+
+We can still look at class specific trajectories
+
+```{r}
+newdat = fcs_biexp %>% arrange(fcs_biexp$Cycle_fac)
+prds = predictY(model4_cd25_rint, newdat, var.time = "Cycle", draws = F)
+plot(prds)
+```
+
+The arcsinh transform decreases class membership probabilites, but is more stable in terms of residuals and random effects. For the multivariate version I therefore proceeded with the arcsinh transform (although I currently have a model running with the biexp transform).
+
+However I found that while the models converged, class membership was mostly determined by cd69, which is why I opted for a spline transformation of the outcome.
+
+## Multivariate LCMM:
+
+Same parameters as before, but a different form for each outcome is allowed.
+
+I import the model from a seperate script.
+
+Model:
+
+## Multivariate Joint Latent Class Mixed Model {.smaller}
+
+For cell $i$, observation $j$, and marker $k \in \{\text{CD25}, \text{CD69}, \text{PD-1}\}$ across $G = 4$ latent classes ($g = 1, \dots, 4$):
+
+**1. Class-Membership Model** (multinomial logistic, reference class $G = 4$): $$
+P(c_i = g \mid \text{cdstatus}_i) = \frac{\exp(\xi_{0g} + \xi_{1g}\,\text{cdstatus}_i)}{\sum_{l=1}^{4} \exp(\xi_{0l} + \xi_{1l}\,\text{cdstatus}_i)}, \quad \xi_{04} = \xi_{14} = 0
+$$
+
+**2. Longitudinal Submodels** (given $c_i = g$): $$
+H_k(Y_{ikj}; \boldsymbol{\eta}_k) \mid (c_i = g) = \beta_{0kg} + \sum_{r=2}^{R} \beta_{rkg}\,\mathbb{I}(\text{Cycle}_{ij} = r) + u_{0ik} + u_{1ik}\,\text{Cycle}_{ij} + \varepsilon_{ikj}
+$$
+
+**3. Monotonic Quadratic I-Spline Link** (5 knots per marker; interior knots at $\{-1, 0, 3\}$): $$
+H_k(y; \boldsymbol{\eta}_k) = \eta_{0k} + \sum_{m=1}^{6} \eta_{mk}^2 \, I_{mk}(y)
+$$
+
+-   $I_{1k}, \dots, I_{6k}$: quadratic I-spline basis functions
+-   $\beta_{0kg},\, \beta_{rkg}$: class- and marker-specific intercept and cycle effects
+-   $\mathbf{u}_{ik} = (u_{0ik}, u_{1ik})^\top \sim \mathcal{N}(\mathbf{0}, B_k)$: cell-level random intercept and slope (`cellId`), shared variance across classes
+-   $\varepsilon_{ikj} \sim \mathcal{N}(0, 1)$: standardized measurement error, independent across markers given $c_i$
+
+```{r}
+mod = readRDS("../../output/models/m_joint_splines5.rds")
+
+latent_samp = readRDS("../../data/processed/preprocessed_data.rds")$latent_samp
+latent_samp <- latent_samp %>%
+  rename("cd25" = `FJComp-FL3`, "pd1" = `FJComp-FL13`, "cd69" = `FJComp-FL10`) %>% 
+  select(-`FJComp-FL2`,-`FJComp-FL7`,-`FJComp-FL6`)
+
+```
+
+### Posterior Probabilites
+
+```{r}
+postprob(mod)
+```
+
+```{r}
+#| echo: false
+#| output: false
+t = mod$pred[,c(1,10002:10014)]
+colnames(t) = c("cellId", colnames(mod$pred)[3:15])
+t$Cycle = rep(c(0,1,2,0,1,2,0,1,2), 10000)
+t$outcome = mod$pred$Yname
+
+```
+
+### Residuals
+
+```{r}
+ggplot(t, aes(x = resid_ss)) + geom_histogram(fill = "steelblue", bins = 50) + facet_wrap(~outcome) 
+```
+
+### Residuals vs predictions
+
+```{r}
+#| echo: false
+#| output: true
+ggplot(t %>% dplyr::filter(outcome == "cd25"), aes(x = pred_ss, y = resid_ss)) + geom_point() 
+ggplot(t %>% dplyr::filter(outcome == "cd69"), aes(x = pred_ss, y = resid_ss)) + geom_point() 
+ggplot(t %>% dplyr::filter(outcome == "pd1"), aes(x = pred_ss, y = resid_ss)) + geom_point() 
+```
+
+### Random effects
+
+```{r}
+#| echo: false
+#| output: true
+ggplot(mod$predRE[,2, drop = F], aes(x = intercept)) + geom_histogram() + labs(title = "cd25 random intercepts")
+ggplot(mod$predRE[,3, drop = F], aes(x = Cycle)) + geom_histogram() + labs(title = "cd25 random slopes")
+ggplot(mod$predRE[,4, drop = F], aes(x = intercept)) + geom_histogram() + labs(title = "cd69 random intercepts")
+ggplot(mod$predRE[,5, drop = F], aes(x = Cycle)) + geom_histogram() + labs(title = "cd69 random slopes")
+ggplot(mod$predRE[,6, drop = F], aes(x = intercept)) + geom_histogram() + labs(title = "pd1 random intercepts")
+ggplot(mod$predRE[,7, drop = F], aes(x = Cycle)) + geom_histogram() + labs(title = "pd1 random slopes")
+```
+
+```{r}
+#| echo: false
+#| output: false
+set.seed(123)
+n_target <- 500
+vars <- c("cd25", "cd69", "pd1")
+
+# 1. Grab the subject IDs for min and max of every variable in `vars`
+extreme_ids <- unique(unlist(lapply(vars, function(v) {
+  latent_samp$cellId[c(which.min(latent_samp[[v]]), which.max(latent_samp[[v]]))]
+})))
+
+# 2. Sample the rest
+remaining_ids <- setdiff(unique(latent_samp$cellId), extreme_ids)
+sampled_ids <- c(extreme_ids, sample(remaining_ids, size = n_target - length(extreme_ids)))
+
+small_df <- latent_samp[latent_samp$cellId %in% sampled_ids, ]
+# Drop any cellId that exceeds the model's cd25 range
+bad_ids <- unique(small_df$cellId[
+  small_df$cd25 < -2.82214477121617 | small_df$cd25 > 8.67495764867314
+])
+
+small_df <- small_df[!(small_df$cellId %in% bad_ids), ]
+```
+
+```{r}
+#| echo: false
+#| output: false
+
+# Lock full-data range & single interior knot (3 knots total = 5 spline params/marker)
+safe_median_knot <- function(x, rng) {
+  med <- unname(quantile(x, probs = 0.5, na.rm = TRUE))
+  if (med <= rng[1] || med >= rng[2]) mean(rng) else med
+}
+ 
+range_cd25 <- range(latent_samp$cd25, na.rm = TRUE)
+range_cd69 <- range(latent_samp$cd69, na.rm = TRUE)
+range_pd1  <- range(latent_samp$pd1,  na.rm = TRUE)
+ 
+nodes_cd25 = nodes_cd69 = nodes_pd1 = c(-1,0,3)
+```
+
+```{r}
+#| echo: false
+#| output: false
+
+# Lock full-data range & single interior knot (3 knots total = 5 spline params/marker)
+
+safe_median_knot <- function(x, rng) {
+
+  med <- unname(quantile(x, probs = 0.5, na.rm = TRUE))
+
+  if (med <= rng[1] || med >= rng[2]) mean(rng) else med
+
+}
+ 
+range_cd25 <- range(latent_samp$cd25, na.rm = TRUE)
+
+range_cd69 <- range(latent_samp$cd69, na.rm = TRUE)
+
+range_pd1  <- range(latent_samp$pd1,  na.rm = TRUE)
+ 
+nodes_cd25 = nodes_cd69 = nodes_pd1 = c(-1,0,3)
+ 
+ 
+# Tunable speed / memory controls
+
+sub_frac       <- 0.25                          # fraction of cells for gridsearch (0.15 - 0.30)
+
+grid_rep       <- 15L                           # random starts on subsample
+
+grid_maxiter   <- 15L                           # screening iterations per start (nonlinear link)
+
+n_cores        <- max(1L, detectCores() - 2L)
+
+n_grid_workers <- n_cores              # workers for subsample gridsearch(cl = ...)
+
+n_fit_cores    <- n_cores            # cores for full-data mpjlcmm(nproc = ...)
+ 
+use_fork    <- .Platform$OS.type == "unix"
+
+mla_cluster <- if (use_fork) "FORK" else "SOCK" # clustertype for mpjlcmm(nproc = ...)
+ 
+# ------------------------------------------------------------------------------
+
+# Step 1: Build a representative cell-level subsample (preserves all levels)
+
+# ------------------------------------------------------------------------------
+
+set.seed(123)
+ 
+all_cells <- unique(latent_samp$cellId)
+
+n_sub     <- max(200L, as.integer(round(length(all_cells) * sub_frac)))
+ 
+# Guarantee every Cycle_fac level (and categorical cdstatus level for classmb)
+
+# is included so the subsample design matrix has the exact same parameter vector as full data
+
+must_keep <- unique(c(
+
+  latent_samp$cellId[!duplicated(latent_samp$Cycle_fac)],
+
+  if (is.factor(latent_samp$cdstatus) || length(unique(latent_samp$cdstatus)) <= 20L) {
+
+    latent_samp$cellId[!duplicated(latent_samp$cdstatus)]
+
+  }
+
+))
+ 
+pool       <- setdiff(all_cells, must_keep)
+
+extra_n    <- min(length(pool), max(0L, n_sub - length(must_keep)))
+
+sub_cells  <- c(must_keep, sample(pool, extra_n))
+
+latent_sub <- latent_samp[latent_samp$cellId %in% sub_cells, ]
+ 
+stopifnot(
+
+  "Subsample is missing Cycle_fac levels" =
+
+    setequal(unique(latent_sub$Cycle_fac), unique(latent_samp$Cycle_fac))
+
+)
+
+cat(sprintf(
+
+  "Subsample: %d / %d cells (%.1f%%), %d rows\n",
+
+  length(sub_cells), length(all_cells),
+
+  100 * length(sub_cells) / length(all_cells), nrow(latent_sub)
+
+))
+ 
+# ------------------------------------------------------------------------------
+
+# Step 2: Fit 1-class baseline & 4-class minimal I-spline templates on subsample
+
+# ------------------------------------------------------------------------------
+
+sub1_cd25_sub <- lcmm(
+
+  fixed    = cd25 ~ Cycle_fac,
+
+  random   = ~ Cycle,
+
+  subject  = "cellId",
+
+  ng       = 1,
+
+  link     = "5-manual-splines",
+
+  intnodes = nodes_cd25,
+
+  range    = range_cd25,
+
+  data     = latent_sub,
+
+  maxiter  = 200
+
+)
+
+
+ 
+ 
+sub1_cd69_sub <- lcmm(
+
+  fixed    = cd69 ~ Cycle_fac,
+
+  random   = ~ Cycle,
+
+  subject  = "cellId",
+
+  ng       = 1,
+
+  link     = "5-manual-splines",
+
+  intnodes = nodes_cd69,
+
+  range    = range_cd69,
+
+  data     = latent_sub,
+
+  maxiter  = 200
+
+)
+ 
+
+ 
+sub1_pd1_sub <- lcmm(
+
+  fixed    = pd1 ~ Cycle_fac,
+
+  random   = ~ Cycle,
+
+  subject  = "cellId",
+
+  ng       = 1,
+
+  link     = "5-manual-splines",
+
+  intnodes = c(-1,0,3),
+
+  range    = nodes_pd1,
+
+  data     = latent_sub,
+
+  maxiter  = 200
+
+)
+ 
+
+ 
+stopifnot(
+
+  "sub1_cd25_sub did not converge" = sub1_cd25_sub$conv == 1,
+
+  "sub1_cd69_sub did not converge" = sub1_cd69_sub$conv == 1,
+
+  "sub1_pd1_sub did not converge"  = sub1_pd1_sub$conv == 1
+
+)
+ 
+
+
+ 
+sub2_cd25_sub <- lcmm(
+
+  fixed    = cd25 ~ Cycle_fac,
+
+  mixture  = ~ Cycle_fac,
+
+  random   = ~ Cycle,
+
+  subject  = "cellId",
+
+  ng       = 4,
+
+  link     = "5-manual-splines",
+
+  intnodes = nodes_cd25,
+
+  range    = range_cd25,
+
+  data     = latent_sub,
+
+  B        = sub1_cd25_sub,
+
+  maxiter  = 0
+
+)
+ 
+sub2_cd69_sub <- lcmm(
+
+  fixed    = cd69 ~ Cycle_fac,
+
+  mixture  = ~ Cycle_fac,
+
+  random   = ~ Cycle,
+
+  subject  = "cellId",
+
+  ng       = 4,
+
+  link     = "5-manual-splines",
+
+  intnodes = nodes_cd69,
+
+  range    = range_cd69,
+
+  data     = latent_sub,
+
+  B        = sub1_cd69_sub,
+
+  maxiter  = 0
+
+)
+ 
+sub2_pd1_sub <- lcmm(
+
+  fixed    = pd1 ~ Cycle_fac,
+
+  mixture  = ~ Cycle_fac,
+
+  random   = ~ Cycle,
+
+  subject  = "cellId",
+
+  ng       = 4,
+
+  link     = "5-manual-splines",
+
+  intnodes = nodes_pd1,
+
+  range    = range_pd1,
+
+  data     = latent_sub,
+
+  B        = sub1_pd1_sub,
+
+  maxiter  = 0
+
+)
+ 
+```
+
+```{r}
+#| echo: false
+#| output: false
+
+
+m_t = mod
+m_t$call$data = quote(small_df)
+subs = update(m_t)
+```
+
+## Individual trajectories
+
+Estimation happens on the transformed scale, but predictions are back on original scale
+
+```{r}
+#| echo: false
+#| output: false
+small_df = small_df %>% arrange(Cycle_fac)
+
+prd1 = predictY(subs[[1]], newdata = small_df, var.time = "Cycle",draws = F)
+prd2 = predictY(subs[[2]], newdata = small_df, var.time = "Cycle",draws = F)
+prd3 = predictY(subs[[3]], newdata = small_df, var.time = "Cycle",draws = F)
+```
+
+```{r}
+par(mfrow= c(1,3))
+plot(prd1)
+plot(prd2)
+plot(prd3)
+```
+

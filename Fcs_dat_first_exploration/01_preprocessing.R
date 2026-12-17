@@ -178,6 +178,8 @@ preprocess_fcs <- function(
   result
 }
 
-#preprocess_fcs(transform_method = "arcsinh", fcs_path ="/data/Sample.fcs")
+
+preprocess_fcs(transform_method = "arcsinh", fcs_path ="/data/Sample.fcs", output_path = "data/processed/arcsinh_processed.rds")
+preprocess_fcs(transform_method = "biexp", fcs_path ="/data/Sample.fcs", output_path = "data/processed/biexp_processed.rds")
 
 

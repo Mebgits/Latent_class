@@ -37,7 +37,8 @@ model2_pd1 <- hlme(
   nwg      = TRUE,
   B        = m1_pd1,
   var.time = "Cycle",
-  data     = latent_samp
+  data     = latent_samp,
+  nproc = n_cores
 )
 
 model3_pd1 <- hlme(
@@ -50,7 +51,8 @@ model3_pd1 <- hlme(
   nwg      = TRUE,
   B        = m1_pd1,
   var.time = "Cycle",
-  data     = latent_samp
+  data     = latent_samp,
+  nproc = n_cores
 )
 
 model4_pd1 <- hlme(
@@ -63,7 +65,8 @@ model4_pd1 <- hlme(
   nwg      = TRUE,
   B        = m1_pd1,
   var.time = "Cycle",
-  data     = latent_samp
+  data     = latent_samp,
+  nproc = n_cores
 )
 
 # Optional 5-class model (commented out as in original script):
@@ -96,10 +99,10 @@ plot(model4_pd1)
 plot_residual_hists(model4_pd1, title_prefix = "PD-1 (ng=4, nwg=T)")
 
 # ==============================================================================
-# 3. Model Set B: Random slope on Cycle_fac + cdstatus in fixed (ng = 4, nwg = T)
+# 3. Model Set B: Random slope on Cycle_fac  in fixed (ng = 4, nwg = T)
 # ==============================================================================
 model4_pd1_rslope_cdstatus <- hlme(
-  fixed    = `FJComp-FL13` ~ Cycle_fac + cdstatus,
+  fixed    = `FJComp-FL13` ~ Cycle_fac,
   mixture  = ~ Cycle_fac,
   random   = ~ Cycle_fac,
   subject  = "cellId",
@@ -116,7 +119,7 @@ plot_marginal_pred(model4_pd1_rslope_cdstatus, latent_samp, draws = FALSE)
 # 4. Model Set C: Gridsearch random intercept + cdstatus (ng = 1, 4, 6, 8, nwg = F)
 # ==============================================================================
 m1_pd1_rint <- hlme(
-  fixed    = `FJComp-FL13` ~ Cycle_fac + cdstatus,
+  fixed    = `FJComp-FL13` ~ Cycle_fac,
   random   = ~ 1,
   subject  = "cellId",
   ng       = 1,
@@ -187,7 +190,7 @@ summarytable(
   which = c("G", "loglik", "conv", "npm", "AIC", "BIC", "entropy", "%class")
 )
 
-plot(model4_pd1_rint)
+
 check_duplicate_preds(model4_pd1_rint, digits = 3)
 
 # 5. Save PD-1 models ----------------------------------------------------------
