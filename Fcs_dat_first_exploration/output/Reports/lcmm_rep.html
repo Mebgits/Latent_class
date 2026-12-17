@@ -70,6 +70,35 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="lcmm_rep_files/libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
 <link href="lcmm_rep_files/libs/bootstrap/bootstrap-81267100e462c21b3d6c0d5bf76a3417.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 
+  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script>
+
+<script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN") {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
 
 </head>
 
@@ -113,10 +142,15 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(tidyverse)</span>
 <span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(patchwork)</span>
 <span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(this.path)</span>
-<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a><span class="fu">setwd</span>(this.path<span class="sc">::</span><span class="fu">here</span>())</span>
-<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="do">#### data</span></span>
-<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>fcs_dat <span class="ot">=</span> <span class="fu">read.FCS</span>(<span class="st">"../../data/Sample.fcs"</span>, <span class="at">transformation =</span> F, <span class="at">truncate_max_range =</span> F)</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(parallel)</span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(lcmm)</span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a><span class="fu">source</span>(<span class="st">"../../01_preprocessing.R"</span>)</span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a><span class="fu">setwd</span>(this.path<span class="sc">::</span><span class="fu">here</span>())</span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>n_cores     <span class="ot">&lt;-</span> <span class="fu">max</span>(<span class="dv">1</span>, <span class="fu">detectCores</span>() <span class="sc">-</span> <span class="dv">2</span>)</span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a><span class="do">#### data</span></span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>fcs_dat <span class="ot">=</span> <span class="fu">read.FCS</span>(<span class="st">"../../data/Sample.fcs"</span>, <span class="at">transformation =</span> F, <span class="at">truncate_max_range =</span> F)</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
 </div>
 </section>
 <section id="extract-values-retain-only-relevant-parameters-and-transform-to-long-format" class="level3">
@@ -141,26 +175,477 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb2-17"><a href="#cb2-17" aria-hidden="true" tabindex="-1"></a><span class="fu">colnames</span>(comb) <span class="ot">&lt;-</span> <span class="fu">sub</span>(<span class="st">"_0"</span>, <span class="st">""</span>, <span class="fu">colnames</span>(comb))</span>
 <span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-19"><a href="#cb2-19" aria-hidden="true" tabindex="-1"></a>comb <span class="ot">&lt;-</span> comb <span class="sc">%&gt;%</span></span>
-<span id="cb2-20"><a href="#cb2-20" aria-hidden="true" tabindex="-1"></a>  <span class="fu">rename</span>(<span class="st">"cd25"</span> <span class="ot">=</span> <span class="st">`</span><span class="at">FJComp-FL3-A</span><span class="st">`</span>, <span class="st">"pd1"</span> <span class="ot">=</span> <span class="st">`</span><span class="at">FJComp-FL13-A</span><span class="st">`</span>, <span class="st">"cd69"</span> <span class="ot">=</span> <span class="st">`</span><span class="at">FJComp-FL10-A</span><span class="st">`</span>) <span class="sc">%&gt;%</span> </span>
-<span id="cb2-21"><a href="#cb2-21" aria-hidden="true" tabindex="-1"></a>  <span class="fu">select</span>(<span class="sc">-</span><span class="st">`</span><span class="at">FJComp-FL2-A</span><span class="st">`</span>,<span class="sc">-</span><span class="st">`</span><span class="at">FJComp-FL7-A</span><span class="st">`</span>,<span class="sc">-</span><span class="st">`</span><span class="at">FJComp-FL6-A</span><span class="st">`</span>)</span>
-<span id="cb2-22"><a href="#cb2-22" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-23"><a href="#cb2-23" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-24"><a href="#cb2-24" aria-hidden="true" tabindex="-1"></a><span class="fu">print</span>(<span class="fu">head</span>(comb,<span class="dv">10</span>))</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
-<div class="cell-output cell-output-stdout">
-<pre><code>            cd25        pd1       cd69 Time Id
-_0.1  -137.64958  949.31549  2250.4258    0  1
-_0.2  -203.88939  115.08431  9993.7207    0  2
-_0.3  -738.57172 1052.87048  2942.2712    0  3
-_0.4   177.59381   51.22436  1098.6844    0  4
-_0.5  -134.09732  832.51611  6026.5205    0  5
-_0.6   146.73740   92.05068   739.3502    0  6
-_0.7   805.42786  -46.71373 25046.8652    0  7
-_0.8   375.69739 -959.20099  2560.0635    0  8
-_0.9    99.80167  435.65082  -104.3937    0  9
-_0.10 -381.05594   94.05359  5545.6670    0 10</code></pre>
+<span id="cb2-20"><a href="#cb2-20" aria-hidden="true" tabindex="-1"></a>  <span class="fu">rename</span>(<span class="st">"cd25"</span> <span class="ot">=</span> <span class="st">`</span><span class="at">FJComp-FL3-A</span><span class="st">`</span>, <span class="st">"pd1"</span> <span class="ot">=</span> <span class="st">`</span><span class="at">FJComp-FL13-A</span><span class="st">`</span>, <span class="st">"cd69"</span> <span class="ot">=</span> <span class="st">`</span><span class="at">FJComp-FL10-A</span><span class="st">`</span>,</span>
+<span id="cb2-21"><a href="#cb2-21" aria-hidden="true" tabindex="-1"></a>         <span class="st">"cd4"</span> <span class="ot">=</span> <span class="st">`</span><span class="at">FJComp-FL2-A</span><span class="st">`</span>, <span class="st">"cd8"</span> <span class="ot">=</span> <span class="st">`</span><span class="at">FJComp-FL7-A</span><span class="st">`</span>, <span class="st">"popo1"</span> <span class="ot">=</span> <span class="st">`</span><span class="at">FJComp-FL6-A</span><span class="st">`</span>)</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+</div>
+</section>
+<section id="first-it-makes-sense-to-asses-what-cd4-and-cd8-jointly-look-like-since-they-are-mutually-exclusive" class="level3">
+<h3 class="anchored" data-anchor-id="first-it-makes-sense-to-asses-what-cd4-and-cd8-jointly-look-like-since-they-are-mutually-exclusive">First, it makes sense to asses what cd4 and cd8 jointly look like, since they are mutually exclusive</h3>
+<p>The shaded regions are regions that are biologically impossible, whereas the top left and bottom right regions indicate cd8 and cd4 t cell expression respectively</p>
+<div class="cell">
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="lcmm_rep_files/figure-html/unnamed-chunk-3-1.png" class="img-fluid figure-img" width="672"></p>
+</figure>
+</div>
+</div>
+</div>
+<p>We can filter based on this heuristic (according to juan and sheldon )</p>
+<div class="cell">
+<div class="sourceCode cell-code" id="cb3"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>comb <span class="ot">&lt;-</span> comb <span class="sc">%&gt;%</span></span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">group_by</span>(Id) <span class="sc">%&gt;%</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>  dplyr<span class="sc">::</span><span class="fu">filter</span>(</span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>    <span class="sc">!</span><span class="fu">any</span>((cd8 <span class="sc">&lt;</span> <span class="dv">2500</span> <span class="sc">&amp;</span> cd4 <span class="sc">&lt;</span> <span class="dv">4000</span>) <span class="sc">|</span> (cd8 <span class="sc">&gt;</span> <span class="dv">2500</span> <span class="sc">&amp;</span> cd4 <span class="sc">&gt;</span> <span class="dv">4000</span>))</span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>  ) <span class="sc">%&gt;%</span></span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">ungroup</span>()</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+</div>
+</section>
+<section id="assessing-denstiy-plots-over-time-of-the-relevant-variables" class="level3">
+<h3 class="anchored" data-anchor-id="assessing-denstiy-plots-over-time-of-the-relevant-variables">Assessing denstiy plots over time of the relevant variables</h3>
+<div class="cell">
+<div class="sourceCode cell-code" id="cb4"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(<span class="at">data =</span> comb, <span class="fu">aes</span>(<span class="at">x =</span> cd25)) <span class="sc">+</span> <span class="fu">geom_density</span>(<span class="at">fill =</span> <span class="st">"red"</span>) <span class="sc">+</span> <span class="fu">facet_wrap</span>(<span class="sc">~</span>Time)</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="lcmm_rep_files/figure-html/unnamed-chunk-5-1.png" class="img-fluid figure-img" width="672"></p>
+</figure>
+</div>
+</div>
+<div class="sourceCode cell-code" id="cb5"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(<span class="at">data =</span> comb, <span class="fu">aes</span>(<span class="at">x =</span> cd69)) <span class="sc">+</span> <span class="fu">geom_density</span>(<span class="at">fill =</span> <span class="st">"red"</span>) <span class="sc">+</span> <span class="fu">facet_wrap</span>(<span class="sc">~</span>Time)</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="lcmm_rep_files/figure-html/unnamed-chunk-5-2.png" class="img-fluid figure-img" width="672"></p>
+</figure>
+</div>
+</div>
+<div class="sourceCode cell-code" id="cb6"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(<span class="at">data =</span> comb, <span class="fu">aes</span>(<span class="at">x =</span> pd1)) <span class="sc">+</span> <span class="fu">geom_density</span>(<span class="at">fill =</span> <span class="st">"red"</span>) <span class="sc">+</span> <span class="fu">facet_wrap</span>(<span class="sc">~</span>Time)</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="lcmm_rep_files/figure-html/unnamed-chunk-5-3.png" class="img-fluid figure-img" width="672"></p>
+</figure>
+</div>
+</div>
+</div>
+<p>As we can see, we cannot really see anything.</p>
+<p>It makes sense to remove extreme values:</p>
+<div class="cell">
+<div class="sourceCode cell-code" id="cb7"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a>rel <span class="ot">=</span> comb <span class="sc">%&gt;%</span> <span class="fu">select</span>(cd25,cd69,pd1)</span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a>quants_down <span class="ot">=</span> <span class="fu">apply</span>(rel,<span class="dv">2</span>,<span class="cf">function</span>(x) <span class="fu">quantile</span>(x,<span class="fl">0.01</span>))</span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>quants_up <span class="ot">=</span> <span class="fu">apply</span>(rel,<span class="dv">2</span>,<span class="cf">function</span>(x) <span class="fu">quantile</span>(x,<span class="fl">0.98</span>))</span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a>trim <span class="ot">=</span> comb <span class="sc">%&gt;%</span> dplyr<span class="sc">::</span><span class="fu">filter</span>((cd25 <span class="sc">&gt;</span> quants_down[<span class="dv">1</span>] <span class="sc">&amp;</span> cd25 <span class="sc">&lt;</span> quants_up[<span class="dv">1</span>]) <span class="sc">&amp;</span> </span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a>                        (cd69 <span class="sc">&gt;</span> quants_down[<span class="dv">2</span>] <span class="sc">&amp;</span> cd69 <span class="sc">&lt;</span> quants_up[<span class="dv">2</span>]) <span class="sc">&amp;</span></span>
+<span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a>                        (pd1 <span class="sc">&gt;</span> quants_down[<span class="dv">3</span>] <span class="sc">&amp;</span> pd1 <span class="sc">&lt;</span> quants_up[<span class="dv">3</span>])</span>
+<span id="cb7-7"><a href="#cb7-7" aria-hidden="true" tabindex="-1"></a>                         )</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+</div>
+<p>The trimming is arbitrary again, but matches what Sarah and Yulia from LASE told me</p>
+<div class="cell">
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="lcmm_rep_files/figure-html/unnamed-chunk-7-1.png" class="img-fluid figure-img" width="672"></p>
+</figure>
+</div>
+</div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="lcmm_rep_files/figure-html/unnamed-chunk-7-2.png" class="img-fluid figure-img" width="672"></p>
+</figure>
+</div>
+</div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="lcmm_rep_files/figure-html/unnamed-chunk-7-3.png" class="img-fluid figure-img" width="672"></p>
+</figure>
+</div>
+</div>
+</div>
+<p>We can see very skewed distributions</p>
+</section>
+<section id="after-processing" class="level3">
+<h3 class="anchored" data-anchor-id="after-processing">After processing</h3>
+<p>I applied two transformations recommended by Sara and Yulia, BiExp and and Arcsinh</p>
+<p>BiEXP transformations typically lead to Bimodal data, whereas Arcsinh transformations lead to more normal looking data (not fully normal).</p>
+<p>BiEXP is more realistic, but for estimation, I found Arcsinh to be a bit more stable (more on that later)</p>
+<p>I import the processing function data from a seperate pre-processing script</p>
+</section>
+<section id="exemplary-plots-of-cd25-for-both-transforms" class="level3">
+<h3 class="anchored" data-anchor-id="exemplary-plots-of-cd25-for-both-transforms">Exemplary plots of cd25 for both transforms</h3>
+<div class="cell">
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="lcmm_rep_files/figure-html/unnamed-chunk-9-1.png" class="img-fluid figure-img" width="672"></p>
+</figure>
+</div>
+</div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="lcmm_rep_files/figure-html/unnamed-chunk-9-2.png" class="img-fluid figure-img" width="672"></p>
+</figure>
+</div>
 </div>
 </div>
 </section>
+<section id="we-can-explore-some-trajectories-of-the-relevant-parameters-now" class="level3">
+<h3 class="anchored" data-anchor-id="we-can-explore-some-trajectories-of-the-relevant-parameters-now">We can explore some trajectories of the relevant parameters now</h3>
+<div class="cell">
+<div class="sourceCode cell-code" id="cb8"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">123</span>)</span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a>s      <span class="ot">&lt;-</span> <span class="fu">sample</span>(<span class="fu">unique</span>(fcs_biexp<span class="sc">$</span>cellId), <span class="dv">10</span>)</span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a>subsub <span class="ot">&lt;-</span> fcs_biexp[fcs_biexp<span class="sc">$</span>cellId <span class="sc">%in%</span> s, ]</span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a>plts <span class="ot">&lt;-</span> <span class="fu">lapply</span>(<span class="fu">colnames</span>(subsub)[<span class="fu">c</span>(<span class="dv">5</span>,<span class="dv">8</span>,<span class="dv">9</span>)], <span class="cf">function</span>(col_name) {</span>
+<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">ggplot</span>(subsub, <span class="fu">aes</span>(<span class="at">x =</span> Cycle_fac, <span class="at">y =</span> .data[[col_name]], <span class="at">col =</span> <span class="fu">as.factor</span>(cellId),<span class="at">group =</span> <span class="fu">as.factor</span>(cellId))) <span class="sc">+</span></span>
+<span id="cb8-7"><a href="#cb8-7" aria-hidden="true" tabindex="-1"></a>    <span class="fu">geom_line</span>() <span class="sc">+</span></span>
+<span id="cb8-8"><a href="#cb8-8" aria-hidden="true" tabindex="-1"></a>    <span class="fu">theme</span>(<span class="at">legend.position =</span> <span class="st">"none"</span>)</span>
+<span id="cb8-9"><a href="#cb8-9" aria-hidden="true" tabindex="-1"></a>})</span>
+<span id="cb8-10"><a href="#cb8-10" aria-hidden="true" tabindex="-1"></a>plts[<span class="dv">1</span>];plts[<span class="dv">2</span>];plts[<span class="dv">3</span>]</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>[[1]]</code></pre>
+</div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="lcmm_rep_files/figure-html/unnamed-chunk-10-1.png" class="img-fluid figure-img" width="672"></p>
+</figure>
+</div>
+</div>
+<div class="cell-output cell-output-stdout">
+<pre><code>[[1]]</code></pre>
+</div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="lcmm_rep_files/figure-html/unnamed-chunk-10-2.png" class="img-fluid figure-img" width="672"></p>
+</figure>
+</div>
+</div>
+<div class="cell-output cell-output-stdout">
+<pre><code>[[1]]</code></pre>
+</div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="lcmm_rep_files/figure-html/unnamed-chunk-10-3.png" class="img-fluid figure-img" width="672"></p>
+</figure>
+</div>
+</div>
+</div>
+</section>
+<section id="latent-class-mixed-model-on-cd25-as-an-example" class="level3">
+<h3 class="anchored" data-anchor-id="latent-class-mixed-model-on-cd25-as-an-example">Latent class mixed model on cd25 as an example</h3>
+<p>Check models with 1 to 5 classes</p>
+<p><span id="eq-longitudinal"><span class="math display">\[
+\begin{aligned}
+Y_{ij} \mid (c_i = g) &amp;= \beta_{0g} + \sum_{k=2}^{K} \beta_{kg}\,\mathbb{I}(\text{Cycle}_{ij} = k) + u_{0i} + \varepsilon_{ij}, \quad g \in \{1, 2, 3, 4,5\}, \\
+u_{0i} &amp;\sim \mathcal{N}(0, \sigma_u^2), \qquad \varepsilon_{ij} \sim \mathcal{N}(0, \sigma_\varepsilon^2), \qquad u_{0i} \perp \varepsilon_{ij},
+\end{aligned}
+\tag{1}\]</span></span></p>
+<p><span id="eq-classmb"><span class="math display">\[
+\pi_{ig} = P(c_i = g \mid \text{cdstatus}_i) = \frac{\exp(\xi_{0g} + \xi_{1g}\,\text{cdstatus}_i)}{\sum_{l=1}^{4} \exp(\xi_{0l} + \xi_{1l}\,\text{cdstatus}_i)}, \quad \text{with } \xi_{04} = \xi_{14} = 0.
+\tag{2}\]</span></span></p>
+</section>
+<section id="aicbicll" class="level3">
+<h3 class="anchored" data-anchor-id="aicbicll">AIC/BIC/LL</h3>
+<div class="cell">
+<div class="sourceCode cell-code" id="cb12"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="fu">summarytable</span>(m1_cd25_rint, model2_cd25_rint, model3_cd25_rint, model4_cd25_rint, model5_cd25_rint)</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>                 G    loglik npm      BIC %class1 %class2 %class3 %class4
+m1_cd25_rint     1 -97349.40   5 194744.8  100.00                        
+model2_cd25_rint 2 -96636.30  10 193364.7   20.14   79.86                
+model3_cd25_rint 3 -94968.10  15 190074.4   20.19   62.71    17.1        
+model4_cd25_rint 4 -90035.99  20 180256.2   20.18   17.08    38.9   23.84
+model5_cd25_rint 5 -90030.67  25 180291.6   20.18   17.08     4.5   34.40
+                 %class5
+m1_cd25_rint            
+model2_cd25_rint        
+model3_cd25_rint        
+model4_cd25_rint        
+model5_cd25_rint   23.84</code></pre>
+</div>
+</div>
+</section>
+<section id="class-membership-probabilites" class="level3">
+<h3 class="anchored" data-anchor-id="class-membership-probabilites">Class membership probabilites:</h3>
+<div class="cell">
+<div class="sourceCode cell-code" id="cb14"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="fu">postprob</span>(model4_cd25_rint)</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<div class="cell-output cell-output-stdout">
+<pre><code> 
+Posterior classification: 
+   class1  class2 class3  class4
+N 2018.00 1708.00 3890.0 2384.00
+%   20.18   17.08   38.9   23.84
+ 
+Posterior classification table: 
+     --&gt; mean of posterior probabilities in each class 
+        prob1  prob2  prob3  prob4
+class1 0.9923 0.0047 0.0006 0.0023
+class2 0.0010 0.9926 0.0027 0.0037
+class3 0.0003 0.0007 0.9974 0.0016
+class4 0.0004 0.0006 0.0028 0.9962
+ 
+Posterior probabilities above a threshold (%): 
+         class1 class2 class3 class4
+prob&gt;0.7  99.70  99.36  99.79  99.66
+prob&gt;0.8  99.26  99.00  99.59  99.54
+prob&gt;0.9  98.46  98.54  99.41  99.20
+ </code></pre>
+</div>
+</div>
+<p>This is just an example, but the results are consistent across Biomarker</p>
+</section>
+<section id="diagnostics" class="level3">
+<h3 class="anchored" data-anchor-id="diagnostics">Diagnostics</h3>
+<div class="cell">
+<div class="sourceCode cell-code" id="cb16"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a><span class="fu">plot</span>(model4_cd25_rint)</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="lcmm_rep_files/figure-html/unnamed-chunk-14-1.png" class="img-fluid figure-img" width="672"></p>
+</figure>
+</div>
+</div>
+</div>
+<p>I checked for truncation, there is not a single cut off value, but there are a lot of close-to-duplicated values in the lower range. According to Sheldon this is not unusual.</p>
+</section>
+<section id="more-diagnostics" class="level3">
+<h3 class="anchored" data-anchor-id="more-diagnostics">More diagnostics</h3>
+<div class="cell">
+<div class="sourceCode cell-code" id="cb17"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a><span class="fu">hist</span>(model4_cd25_rint<span class="sc">$</span>pred<span class="sc">$</span>pred_ss, <span class="at">breaks =</span> <span class="dv">2000</span>)</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="lcmm_rep_files/figure-html/unnamed-chunk-15-1.png" class="img-fluid figure-img" width="672"></p>
+</figure>
+</div>
+</div>
+<div class="sourceCode cell-code" id="cb18"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a><span class="fu">hist</span>(model4_cd25_rint<span class="sc">$</span>pred<span class="sc">$</span>resid_ss)</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="lcmm_rep_files/figure-html/unnamed-chunk-15-2.png" class="img-fluid figure-img" width="672"></p>
+</figure>
+</div>
+</div>
+<div class="sourceCode cell-code" id="cb19"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a><span class="fu">hist</span>(model4_cd25_rint<span class="sc">$</span>predRE<span class="sc">$</span>intercept, <span class="at">breaks =</span> <span class="dv">2000</span>)</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="lcmm_rep_files/figure-html/unnamed-chunk-15-3.png" class="img-fluid figure-img" width="672"></p>
+</figure>
+</div>
+</div>
+</div>
+<p>Residuals and random effects are not normal.</p>
+<p>We can still look at class specific trajectories</p>
+<div class="cell">
+<div class="sourceCode cell-code" id="cb20"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a>newdat <span class="ot">=</span> fcs_biexp <span class="sc">%&gt;%</span> <span class="fu">arrange</span>(fcs_biexp<span class="sc">$</span>Cycle_fac)</span>
+<span id="cb20-2"><a href="#cb20-2" aria-hidden="true" tabindex="-1"></a>prds <span class="ot">=</span> <span class="fu">predictY</span>(model4_cd25_rint, newdat, <span class="at">var.time =</span> <span class="st">"Cycle"</span>, <span class="at">draws =</span> F)</span>
+<span id="cb20-3"><a href="#cb20-3" aria-hidden="true" tabindex="-1"></a><span class="fu">plot</span>(prds)</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="lcmm_rep_files/figure-html/unnamed-chunk-16-1.png" class="img-fluid figure-img" width="672"></p>
+</figure>
+</div>
+</div>
+</div>
+<p>The arcsinh transform decreases class membership probabilites, but is more stable in terms of residuals and random effects. For the multivariate version I therefore proceeded with the arcsinh transform (although I currently have a model running with the biexp transform).</p>
+<p>However I found that while the models converged, class membership was mostly determined by cd69, which is why I opted for a spline transformation of the outcome.</p>
+</section>
+</section>
+<section id="multivariate-lcmm" class="level2">
+<h2 class="anchored" data-anchor-id="multivariate-lcmm">Multivariate LCMM:</h2>
+<p>Same parameters as before, but a different form for each outcome is allowed.</p>
+<p>I import the model from a seperate script.</p>
+<p>Model:</p>
+</section>
+<section id="multivariate-joint-latent-class-mixed-model" class="level2 smaller">
+<h2 class="smaller anchored" data-anchor-id="multivariate-joint-latent-class-mixed-model">Multivariate Joint Latent Class Mixed Model</h2>
+<p>For cell <span class="math inline">\(i\)</span>, observation <span class="math inline">\(j\)</span>, and marker <span class="math inline">\(k \in \{\text{CD25}, \text{CD69}, \text{PD-1}\}\)</span> across <span class="math inline">\(G = 4\)</span> latent classes (<span class="math inline">\(g = 1, \dots, 4\)</span>):</p>
+<p><strong>1. Class-Membership Model</strong> (multinomial logistic, reference class <span class="math inline">\(G = 4\)</span>): <span class="math display">\[
+P(c_i = g \mid \text{cdstatus}_i) = \frac{\exp(\xi_{0g} + \xi_{1g}\,\text{cdstatus}_i)}{\sum_{l=1}^{4} \exp(\xi_{0l} + \xi_{1l}\,\text{cdstatus}_i)}, \quad \xi_{04} = \xi_{14} = 0
+\]</span></p>
+<p><strong>2. Longitudinal Submodels</strong> (given <span class="math inline">\(c_i = g\)</span>): <span class="math display">\[
+H_k(Y_{ikj}; \boldsymbol{\eta}_k) \mid (c_i = g) = \beta_{0kg} + \sum_{r=2}^{R} \beta_{rkg}\,\mathbb{I}(\text{Cycle}_{ij} = r) + u_{0ik} + u_{1ik}\,\text{Cycle}_{ij} + \varepsilon_{ikj}
+\]</span></p>
+<p><strong>3. Monotonic Quadratic I-Spline Link</strong> (5 knots per marker; interior knots at <span class="math inline">\(\{-1, 0, 3\}\)</span>): <span class="math display">\[
+H_k(y; \boldsymbol{\eta}_k) = \eta_{0k} + \sum_{m=1}^{6} \eta_{mk}^2 \, I_{mk}(y)
+\]</span></p>
+<ul>
+<li><span class="math inline">\(I_{1k}, \dots, I_{6k}\)</span>: quadratic I-spline basis functions</li>
+<li><span class="math inline">\(\beta_{0kg},\, \beta_{rkg}\)</span>: class- and marker-specific intercept and cycle effects</li>
+<li><span class="math inline">\(\mathbf{u}_{ik} = (u_{0ik}, u_{1ik})^\top \sim \mathcal{N}(\mathbf{0}, B_k)\)</span>: cell-level random intercept and slope (<code>cellId</code>), shared variance across classes</li>
+<li><span class="math inline">\(\varepsilon_{ikj} \sim \mathcal{N}(0, 1)\)</span>: standardized measurement error, independent across markers given <span class="math inline">\(c_i\)</span></li>
+</ul>
+<div class="cell">
+<div class="sourceCode cell-code" id="cb21"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a>mod <span class="ot">=</span> <span class="fu">readRDS</span>(<span class="st">"../../output/models/m_joint_splines5.rds"</span>)</span>
+<span id="cb21-2"><a href="#cb21-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-3"><a href="#cb21-3" aria-hidden="true" tabindex="-1"></a>latent_samp <span class="ot">=</span> <span class="fu">readRDS</span>(<span class="st">"../../data/processed/preprocessed_data.rds"</span>)<span class="sc">$</span>latent_samp</span>
+<span id="cb21-4"><a href="#cb21-4" aria-hidden="true" tabindex="-1"></a>latent_samp <span class="ot">&lt;-</span> latent_samp <span class="sc">%&gt;%</span></span>
+<span id="cb21-5"><a href="#cb21-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">rename</span>(<span class="st">"cd25"</span> <span class="ot">=</span> <span class="st">`</span><span class="at">FJComp-FL3</span><span class="st">`</span>, <span class="st">"pd1"</span> <span class="ot">=</span> <span class="st">`</span><span class="at">FJComp-FL13</span><span class="st">`</span>, <span class="st">"cd69"</span> <span class="ot">=</span> <span class="st">`</span><span class="at">FJComp-FL10</span><span class="st">`</span>) <span class="sc">%&gt;%</span> </span>
+<span id="cb21-6"><a href="#cb21-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">select</span>(<span class="sc">-</span><span class="st">`</span><span class="at">FJComp-FL2</span><span class="st">`</span>,<span class="sc">-</span><span class="st">`</span><span class="at">FJComp-FL7</span><span class="st">`</span>,<span class="sc">-</span><span class="st">`</span><span class="at">FJComp-FL6</span><span class="st">`</span>)</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+</div>
+<section id="posterior-probabilites" class="level3">
+<h3 class="anchored" data-anchor-id="posterior-probabilites">Posterior Probabilites</h3>
+<div class="cell">
+<div class="sourceCode cell-code" id="cb22"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb22-1"><a href="#cb22-1" aria-hidden="true" tabindex="-1"></a><span class="fu">postprob</span>(mod)</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<div class="cell-output cell-output-stdout">
+<pre><code> 
+Posterior classification based on longitudinal and time-to-event data: 
+  class1  class2  class3  class4
+N 775.00 6492.00 1176.00 1557.00
+%   7.75   64.92   11.76   15.57
+ 
+Posterior classification table: 
+     --&gt; mean of posterior probabilities in each class 
+        prob1  prob2  prob3  prob4
+class1 0.8394 0.0251 0.0760 0.0596
+class2 0.0038 0.9444 0.0002 0.0515
+class3 0.0485 0.0008 0.9113 0.0394
+class4 0.0364 0.1428 0.0309 0.7899
+ 
+Posterior probabilities above a threshold (%): 
+         class1 class2 class3 class4
+prob&gt;0.7  75.35  94.07  88.61  70.26
+prob&gt;0.8  66.32  90.08  81.63  54.01
+prob&gt;0.9  53.16  83.03  73.72  34.17
+ 
+ 
+Posterior classification based only on longitudinal data: 
+  class1  class2  class3  class4
+N 775.00 6492.00 1176.00 1557.00
+%   7.75   64.92   11.76   15.57
+ </code></pre>
+</div>
+</div>
+</section>
+<section id="residuals" class="level3">
+<h3 class="anchored" data-anchor-id="residuals">Residuals</h3>
+<div class="cell">
+<div class="sourceCode cell-code" id="cb24"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb24-1"><a href="#cb24-1" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(t, <span class="fu">aes</span>(<span class="at">x =</span> resid_ss)) <span class="sc">+</span> <span class="fu">geom_histogram</span>(<span class="at">fill =</span> <span class="st">"steelblue"</span>, <span class="at">bins =</span> <span class="dv">50</span>) <span class="sc">+</span> <span class="fu">facet_wrap</span>(<span class="sc">~</span>outcome) </span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="lcmm_rep_files/figure-html/unnamed-chunk-20-1.png" class="img-fluid figure-img" width="672"></p>
+</figure>
+</div>
+</div>
+</div>
+</section>
+<section id="residuals-vs-predictions" class="level3">
+<h3 class="anchored" data-anchor-id="residuals-vs-predictions">Residuals vs predictions</h3>
+<div class="cell">
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="lcmm_rep_files/figure-html/unnamed-chunk-21-1.png" class="img-fluid figure-img" width="672"></p>
+</figure>
+</div>
+</div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="lcmm_rep_files/figure-html/unnamed-chunk-21-2.png" class="img-fluid figure-img" width="672"></p>
+</figure>
+</div>
+</div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="lcmm_rep_files/figure-html/unnamed-chunk-21-3.png" class="img-fluid figure-img" width="672"></p>
+</figure>
+</div>
+</div>
+</div>
+</section>
+<section id="random-effects" class="level3">
+<h3 class="anchored" data-anchor-id="random-effects">Random effects</h3>
+<div class="cell">
+<div class="cell-output cell-output-stderr">
+<pre><code>`stat_bin()` using `bins = 30`. Pick better value `binwidth`.</code></pre>
+</div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="lcmm_rep_files/figure-html/unnamed-chunk-22-1.png" class="img-fluid figure-img" width="672"></p>
+</figure>
+</div>
+</div>
+<div class="cell-output cell-output-stderr">
+<pre><code>`stat_bin()` using `bins = 30`. Pick better value `binwidth`.</code></pre>
+</div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="lcmm_rep_files/figure-html/unnamed-chunk-22-2.png" class="img-fluid figure-img" width="672"></p>
+</figure>
+</div>
+</div>
+<div class="cell-output cell-output-stderr">
+<pre><code>`stat_bin()` using `bins = 30`. Pick better value `binwidth`.</code></pre>
+</div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="lcmm_rep_files/figure-html/unnamed-chunk-22-3.png" class="img-fluid figure-img" width="672"></p>
+</figure>
+</div>
+</div>
+<div class="cell-output cell-output-stderr">
+<pre><code>`stat_bin()` using `bins = 30`. Pick better value `binwidth`.</code></pre>
+</div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="lcmm_rep_files/figure-html/unnamed-chunk-22-4.png" class="img-fluid figure-img" width="672"></p>
+</figure>
+</div>
+</div>
+<div class="cell-output cell-output-stderr">
+<pre><code>`stat_bin()` using `bins = 30`. Pick better value `binwidth`.</code></pre>
+</div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="lcmm_rep_files/figure-html/unnamed-chunk-22-5.png" class="img-fluid figure-img" width="672"></p>
+</figure>
+</div>
+</div>
+<div class="cell-output cell-output-stderr">
+<pre><code>`stat_bin()` using `bins = 30`. Pick better value `binwidth`.</code></pre>
+</div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="lcmm_rep_files/figure-html/unnamed-chunk-22-6.png" class="img-fluid figure-img" width="672"></p>
+</figure>
+</div>
+</div>
+</div>
+</section>
+</section>
+<section id="individual-trajectories" class="level2">
+<h2 class="anchored" data-anchor-id="individual-trajectories">Individual trajectories</h2>
+<p>Estimation happens on the transformed scale, but predictions are back on original scale</p>
+<div class="cell">
+<div class="sourceCode cell-code" id="cb31"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb31-1"><a href="#cb31-1" aria-hidden="true" tabindex="-1"></a><span class="fu">par</span>(<span class="at">mfrow=</span> <span class="fu">c</span>(<span class="dv">1</span>,<span class="dv">3</span>))</span>
+<span id="cb31-2"><a href="#cb31-2" aria-hidden="true" tabindex="-1"></a><span class="fu">plot</span>(prd1)</span>
+<span id="cb31-3"><a href="#cb31-3" aria-hidden="true" tabindex="-1"></a><span class="fu">plot</span>(prd2)</span>
+<span id="cb31-4"><a href="#cb31-4" aria-hidden="true" tabindex="-1"></a><span class="fu">plot</span>(prd3)</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="lcmm_rep_files/figure-html/unnamed-chunk-28-1.png" class="img-fluid figure-img" width="672"></p>
+</figure>
+</div>
+</div>
+</div>
 </section>
 </section>
 
