@@ -232,7 +232,7 @@ cat(sprintf(
   "\nSubsample gridsearch done in %.1f min | conv = %d | loglik = %.2f\n",
   (proc.time() - t_sub)[["elapsed"]] / 60, m_sub$conv, m_sub$loglik
 ))
-saveRDS(m_sub, "m_sub_grid_splines3.rds")
+saveRDS(m_sub, "output/models/m_sub_grid_splines5.rds")
 
 rm(m1_sub, latent_sub)
 gc()
@@ -277,7 +277,7 @@ cat(sprintf(
   "\nFull-data fit done in %.1f min | conv = %d | loglik = %.2f\n",
   (proc.time() - t_full)[["elapsed"]] / 60, m$conv, m$loglik
 ))
-saveRDS(m, "m_joint_splines3.rds")
+saveRDS(m, "output/models/m_joint_splines5.rds")
 
 # ------------------------------------------------------------------------------
 # Step 5: Convergence & class diagnostics
@@ -350,3 +350,4 @@ par(mfrow = c(1, 3))
 plot(pred_cd25, main = "CD25 (5-knot spline)", xlab = "Cycle", ylab = "Predicted CD25", legend.loc = "topleft", cex = 0.5)
 plot(pred_cd69, main = "CD69 (5-knot spline)", xlab = "Cycle", ylab = "Predicted CD69", legend.loc = "topleft", cex = 0.5)
 plot(pred_pd1,  main = "PD1 (5-knot spline)",  xlab = "Cycle", ylab = "Predicted PD1",  legend.loc = "topleft", cex = 0.5)
+
