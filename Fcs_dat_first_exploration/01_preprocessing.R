@@ -144,6 +144,9 @@ preprocess_fcs <- function(
       Cycle_fac = factor(Cycle)
     )
   
+  trans_long = trans_long %>% rename("cd25" = `FJComp-FL3`, "cd4"= `FJComp-FL2`,
+                                     "cd8" = `FJComp-FL7`,"POPO" = `FJComp-FL6`,
+                                     "cd69" = `FJComp-FL10`, "pd1" = `FJComp-FL13`)
   # 4. Draw reproducible cell sample, sort by (cellId, Cycle) -----------------
   set.seed(seed)
   unique_ids <- unique(trans_long$cellId)
