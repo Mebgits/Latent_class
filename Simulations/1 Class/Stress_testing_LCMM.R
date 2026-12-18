@@ -37,10 +37,10 @@ dgp <- function(n, t = 2, eps = 3, rvar1 = 0.5,rvar2 = 4,rvar3 = 2) {
   b2_3 = b2_1 + b0_1 - b0_2
   b3_3 = 3
   
-  b0_4 = 6
+  b0_4 = 12
   b1_4 = -12
   b2_4 = 12
-  b3_4 = 3
+  b3_4 = 0
   
   
   rint_1 <- rnorm(n, 0, rvar1)
@@ -68,29 +68,53 @@ dgp <- function(n, t = 2, eps = 3, rvar1 = 0.5,rvar2 = 4,rvar3 = 2) {
   y4 = b0_4 * mm[, 1] + b1_4 * mm[, 2] + b2_4 * mm[, 3] + b3_4 * mm[, 4] +
     rint_3[df$id] + e_i
   
-  
+  y_mat = cbind(y1,y2,y3,y4)
 
   df$y = y_mat[cbind(seq_len(nrow(y_mat)), df$class)]
   
   for(i in 1:nrow(df)){
     if(df$class[i] == 4 & df$cycle[i] == 0){
-      df$y[i] = df$y[i] -8
+      
+      df$y[i] = df$y[i] - (24 * rbinom(1,1,0.5))
+      
     }
   }
   
-  df$y = pmax(df$y, quantile(df$y,0.08))
+  df$y = pmax(df$y, quantile(df$y,0.02))
   
   return(df)
 }
 
-df <- dgp(500, 2, 5, 0.5,5,2)
-
-hist(df$y, bucke)
+df <- dgp(500,2, 4, 0.05,0.05,4)
 
 
-#ggplot(df, aes(x = as.factor(cycle), y = y, 
-             #  group = as.factor(id), colour = as.factor(id))) + 
-  #geom_line()
+library(ggplot2)
+
+ggplot(df, aes(x = cycle, y = y, color = factor(class), fill = factor(class))) +
+  # Shaded ribbon for mean +/- 1 standard error (remove if you only want lines)
+  stat_summary(fun.data = mean_se, geom = "ribbon", alpha = 0.2, color = NA) +
+  # Average trajectory line per class
+  stat_summary(fun = mean, geom = "line", linewidth = 1) +
+  # Optional points at each cycle
+  stat_summary(fun = mean, geom = "point", size = 2) +
+  labs(
+    x = "Cycle",
+    y = "Average Value",
+    color = "Class",
+    fill = "Class"
+  ) +
+  theme_minimal()
+
+
+
+
+
+ggplot(df %>% filter(class == 4), aes(x = as.factor(cycle), y = y, 
+              group = as.factor(id), colour = as.factor(id))) + 
+  geom_line()
+
+
+hist(df$y)
 
 lcm1 <- hlme(
   fixed = y ~ factor(cycle),
@@ -109,7 +133,7 @@ lcm2 <- gridsearch(
     mixture = ~ factor(cycle),
     random = ~ 1,
     ng = 2,
-    nwg = FALSE,
+    nwg = T,
     subject = "id",
     var.time = "cycle",
     data = df,
@@ -127,7 +151,7 @@ lcm3 <- gridsearch(
     mixture = ~ factor(cycle),
     random = ~ 1,
     ng = 3,
-    nwg = FALSE,
+    nwg = T,
     subject = "id",
     var.time = "cycle",
     data = df,
@@ -145,7 +169,25 @@ lcm4 <- gridsearch(
     mixture = ~ factor(cycle),
     random = ~ 1,
     ng = 4,
-    nwg = FALSE,
+    nwg = T,
+    subject = "id",
+    var.time = "cycle",
+    data = df,
+    nproc = 1
+  ),
+  rep = 50,
+  maxiter = 15,
+  minit = lcm1,
+  cl = n_cores
+)
+
+lcm5 <- gridsearch(
+  m = hlme(
+    fixed = y ~ factor(cycle),
+    mixture = ~ factor(cycle),
+    random = ~ 1,
+    ng = 5,
+    nwg = T,
     subject = "id",
     var.time = "cycle",
     data = df,
@@ -158,7 +200,10 @@ lcm4 <- gridsearch(
 )
 
 
-summarytable(lcm1, lcm2, lcm3, lcm4)
+
+
+
+summarytable(lcm1, lcm2, lcm3, lcm4,lcm5)
 
 newdat <- data.frame(cycle = c(0, 1, 2))
 
@@ -166,15 +211,45 @@ p1 = predictY(lcm1, newdata = newdat, var.time = "cycle", na.action = 2)
 p2 = predictY(lcm2, newdata = newdat, var.time = "cycle", na.action = 2)
 p3 = predictY(lcm3, newdata = newdat, var.time = "cycle", na.action = 2)
 p4 <- predictY(lcm4, newdata = newdat, var.time = "cycle", na.action = 2)
-par(mfrow = c(1,4))
+p5 = predictY(lcm5, newdata = newdat, var.time = "cycle", na.action = 2)
+
+par(mfrow = c(1,1))
 plot(p1)
 plot(p2)
 plot(p3)
 plot(p4)
+plot(p5)
 
-plot(lcm3)
 
 plot(lcm4)
+plot(lcm5)
+############################
 
-p4
 
+
+lcm4$pred$class = rep(lcm4$pprob$class, each = 3)
+
+sum(sapply(1:nrow(df), function(x) df$class[x] == lcm4$pred$class[x]))
+
+
+lcm4_c1 = lcm4$pred %>% filter(class %in% c(1))
+
+samp_ids = sample(unique(lcm4_c1$id),15)
+sub = lcm4_c1[lcm4_c1$id %in% samp_ids,]
+
+
+ggplot(sub, aes(x = as.factor(cycle), group = as.factor(id))) +
+  geom_line(aes(y = pred_ss, col = "Predicted")) +
+  geom_line(aes(y = obs, col = "Observed")) +
+  scale_color_manual(name = "Series", values = c("Predicted" = "red", "Observed" = "blue"))
+
+lcm4_c1 = lcm4$pred %>% filter(class %in% c(2))
+
+samp_ids = sample(unique(lcm4_c1$id),10)
+sub = lcm4_c1[lcm4_c1$id %in% samp_ids,]
+
+
+ggplot(sub, aes(x = as.factor(cycle), y = pred_ss, group = as.factor(id), 
+                colour = "red")) + 
+  geom_line() + 
+  geom_line(data = sub, aes(x = as.factor(cycle), y = obs, colour = "blue"))
